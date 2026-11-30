@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { describe, expect, it } from 'vitest';
 
-import { BenchmarksError, readBenchmarks, readMachineReport } from './benchmarks';
+import { BenchmarksError, readBenchmarks, readMachineReport, whyNotMeasured } from './benchmarks';
 import fromTheTool from './fixtures/benchmarks-from-the-tool.json';
 import ofTheRelease from './fixtures/benchmarks-of-wiretrace-2.2.0.json';
 
@@ -84,6 +84,13 @@ describe('readMachineReport', () => {
     expect(read.measurements.pty_lines).toBeUndefined();
   });
 
+  it('gives the reason a port pair was not measured, for both of its measurements', () => {
+    const read = readMachineReport(report({ not_measured: { port_pair: 'no pair of joined serial ports was given' } }), VERSION, COMMIT);
+
+    expect(whyNotMeasured(read, 'pair_bytes')).toBe('no pair of joined serial ports was given');
+    expect(whyNotMeasured(read, 'start')).toBeNull();
+  });
+
   it("reads a runner image and its version left empty, as GitHub's ubuntu-slim machine leaves them, as naming none", () => {
     const machine = { ...(report().machine as object), runner_image: '', runner_image_version: '' };
     const read = readMachineReport(report({ machine }), VERSION, COMMIT);
@@ -96,6 +103,8 @@ describe('readMachineReport', () => {
     const read = readMachineReport(report({ not_measured: { pseudo_terminal: 'this system has no pseudo-terminals' } }), VERSION, COMMIT);
 
     expect(read.measurements.pty_lines).toBeUndefined();
+    expect(whyNotMeasured(read, 'pty_lines')).toBe('this system has no pseudo-terminals');
+    expect(whyNotMeasured(read, 'pair_lines')).toBeNull();
   });
 
   it("names the load's measurements by the rates of its method", () => {

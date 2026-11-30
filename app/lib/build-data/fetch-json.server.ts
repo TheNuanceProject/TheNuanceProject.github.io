@@ -57,13 +57,13 @@ async function request(url: string, options: FetchJsonOptions, redirect: Request
   }
 }
 
-async function readLimited(response: Response, maxBytes: number, url: string): Promise<string> {
+async function readLimited(response: Response, maxBytes: number, url: string): Promise<Uint8Array> {
   const declared = Number(response.headers.get('Content-Length'));
   if (Number.isFinite(declared) && declared > maxBytes) {
     throw new BuildDataError(`${url}: the answer is larger than ${maxBytes} bytes`);
   }
   if (!response.body) {
-    return '';
+    return new Uint8Array(0);
   }
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -84,20 +84,16 @@ async function readLimited(response: Response, maxBytes: number, url: string): P
     bytes.set(chunk, offset);
     offset += chunk.byteLength;
   }
-  try {
-    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
-  } catch {
-    throw new BuildDataError(`${url}: the answer is not UTF-8 text`);
-  }
+  return bytes;
 }
 
 /**
- * The text at `url`, as the server sent it: refused unless it is UTF-8
- * and within `maxBytes`. `Accept` may be set in the options' headers.
+ * The bytes at `url`, as the server sent them: refused unless within
+ * `maxBytes`. `Accept` may be set in the options' headers.
  *
- * @throws BuildDataError when it cannot be fetched.
+ * @throws BuildDataError when they cannot be fetched.
  */
-export async function fetchText(url: string, options: FetchJsonOptions): Promise<string | null> {
+export async function fetchBytes(url: string, options: FetchJsonOptions): Promise<Uint8Array | null> {
   if (!url.startsWith('https://')) {
     throw new BuildDataError(`${url}: only https addresses are fetched`);
   }
@@ -116,6 +112,26 @@ export async function fetchText(url: string, options: FetchJsonOptions): Promise
     throw new BuildDataError(`${url}: the server answered ${response.status}`);
   }
   return readLimited(response, options.maxBytes, url);
+}
+
+/** `bytes` as UTF-8 text, refused when they are not. */
+export function utf8Text(bytes: Uint8Array, url: string): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    throw new BuildDataError(`${url}: the answer is not UTF-8 text`);
+  }
+}
+
+/**
+ * The text at `url`, as the server sent it: refused unless it is UTF-8
+ * and within `maxBytes`. `Accept` may be set in the options' headers.
+ *
+ * @throws BuildDataError when it cannot be fetched.
+ */
+export async function fetchText(url: string, options: FetchJsonOptions): Promise<string | null> {
+  const bytes = await fetchBytes(url, options);
+  return bytes === null ? null : utf8Text(bytes, url);
 }
 
 /**

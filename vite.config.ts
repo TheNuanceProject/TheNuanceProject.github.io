@@ -4,9 +4,10 @@ import { reactRouter } from '@react-router/dev/vite';
 import tailwindcss from '@tailwindcss/vite';
 
 import { documents } from './app/lib/docs/documents-plugin.ts';
+import { meta as wiretrace } from './content/projects/wiretrace/meta.ts';
 
 export default defineConfig({
-  plugins: [documents(), reactRouter(), tailwindcss()],
+  plugins: [documents({ [wiretrace.slug]: wiretrace }), reactRouter(), tailwindcss()],
 
   resolve: {
     tsconfigPaths: true,

@@ -9,7 +9,7 @@
  * releases. Anything else in the answer is ignored.
  */
 
-import { compareVersions } from '~/lib/content/versions';
+import { compareVersions } from '../content/versions.ts';
 
 export interface Release {
   /** `1.2.3`, without the `v`. */

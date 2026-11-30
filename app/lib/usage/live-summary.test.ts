@@ -3,36 +3,18 @@ import { describe, expect, it } from 'vitest';
 
 import { SUMMARY_MAX_BYTES, UsageSummaryError, readUsageSummary } from '~/lib/build-data/usage-summary';
 
+import { usageSample } from '~/lib/build-data/fixtures/usage-summary-sample';
+
 import { LiveSummaryError, type SummaryFetch, fetchLiveSummary, laterSummary } from './live-summary';
 
 const URL = 'https://example.org/updates/wiretrace/summary.json';
 
 const MS_PER_DAY = 86_400_000;
-/** 2026-10-18, 09:30 UTC. */
-const MADE_AT = Date.UTC(2026, 9, 18, 9, 30);
 
-/** A summary exactly as the update server writes it, made at `madeAt`. */
-function written(changes: Record<string, unknown> = {}, madeAt = MADE_AT): Record<string, unknown> {
-  const day = Math.floor(madeAt / MS_PER_DAY);
-  return {
-    madeAt: new Date(madeAt).toISOString(),
-    day,
-    active: { today: 2, week: 2, month: 2, halfYear: 2 },
-    downloads: { total: 0, packages: [{ format: 'exe', count: 0 }, { format: 'appimage', count: 0 }, { format: 'deb', count: 0 }] },
-    countries: [{ code: 'IN', installations: 2, withoutPlace: 0 }],
-    withoutCountry: 0,
-    legacyChecks: 0,
-    versions: [{ name: '2.0.0', share: 1 }],
-    systems: [{ name: 'windows', share: 1 }],
-    places: [
-      {
-        kind: 'city', lat: 13, lon: 77.6, name: { name: 'Bengaluru', country: 'IN' }, country: 'IN',
-        installations: { count: 2, lastSeen: day }, legacy: null,
-      },
-    ],
-    trend: { start: day - 89, counts: [...Array.from({ length: 89 }, () => 0), 2] },
-    ...changes,
-  };
+/** A summary exactly as the update server writes it, made `shift` after
+ *  the sample, with `changes`. */
+function written(changes: Record<string, unknown> = {}, shift = 0): Record<string, unknown> {
+  return { ...usageSample(shift), ...changes };
 }
 
 /** A fetch that answers `body` with `status`, and records what it was asked. */
@@ -110,19 +92,19 @@ describe('laterSummary', () => {
   });
 
   it('takes a summary made later, on a later day', () => {
-    const next = readUsageSummary(written({}, MADE_AT + MS_PER_DAY));
+    const next = readUsageSummary(written({}, MS_PER_DAY));
 
     expect(laterSummary(built, next)).toBe(next);
   });
 
   it('takes a summary made later on the same day', () => {
-    const next = readUsageSummary(written({}, MADE_AT + 15 * 60_000));
+    const next = readUsageSummary(written({}, 5 * 60_000));
 
     expect(laterSummary(built, next)).toBe(next);
   });
 
   it('keeps the summary it has over one made before it', () => {
-    const earlier = readUsageSummary(written({}, MADE_AT - 15 * 60_000));
+    const earlier = readUsageSummary(written({}, -5 * 60_000));
 
     expect(laterSummary(built, earlier)).toBe(built);
   });

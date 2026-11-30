@@ -1,0 +1,642 @@
+{
+  "form": 2,
+  "madeAt": "2027-03-10T09:30:00.000Z",
+  "day": 20887,
+  "countingSince": 20586,
+  "periods": {
+    "today": {
+      "days": 1,
+      "installations": 2,
+      "countries": [
+        {
+          "code": "IN",
+          "installations": 2,
+          "withoutPlace": 0
+        }
+      ],
+      "withoutCountry": 0,
+      "places": [
+        {
+          "lat": 13,
+          "lon": 77.6,
+          "name": "Bengaluru",
+          "country": "IN",
+          "installations": 1,
+          "lastSeen": 20887
+        },
+        {
+          "lat": 11.9,
+          "lon": 75.4,
+          "name": "Kannur",
+          "country": "IN",
+          "installations": 1,
+          "lastSeen": 20887
+        }
+      ],
+      "versions": [
+        {
+          "name": "2.3.0",
+          "share": 0.5
+        },
+        {
+          "name": "2.3.1",
+          "share": 0.5
+        }
+      ],
+      "systems": [
+        {
+          "name": "windows",
+          "share": 1
+        }
+      ],
+      "channels": [
+        {
+          "name": "exe",
+          "share": 1
+        }
+      ],
+      "olderChecks": 1
+    },
+    "week": {
+      "days": 7,
+      "installations": 5,
+      "countries": [
+        {
+          "code": "IN",
+          "installations": 3,
+          "withoutPlace": 1
+        },
+        {
+          "code": "DE",
+          "installations": 1,
+          "withoutPlace": 0
+        },
+        {
+          "code": "US",
+          "installations": 1,
+          "withoutPlace": 0
+        }
+      ],
+      "withoutCountry": 0,
+      "places": [
+        {
+          "lat": 13,
+          "lon": 77.6,
+          "name": "Bengaluru",
+          "country": "IN",
+          "installations": 1,
+          "lastSeen": 20887
+        },
+        {
+          "lat": 11.9,
+          "lon": 75.4,
+          "name": "Kannur",
+          "country": "IN",
+          "installations": 1,
+          "lastSeen": 20887
+        },
+        {
+          "lat": 52.5,
+          "lon": 13.4,
+          "name": "Berlin",
+          "country": "DE",
+          "installations": 1,
+          "lastSeen": 20886
+        },
+        {
+          "lat": 30.3,
+          "lon": -97.7,
+          "name": "Austin",
+          "country": "US",
+          "installations": 1,
+          "lastSeen": 20885
+        }
+      ],
+      "versions": [
+        {
+          "name": "2.3.1",
+          "share": 0.6
+        },
+        {
+          "name": "2.3.0",
+          "share": 0.4
+        }
+      ],
+      "systems": [
+        {
+          "name": "windows",
+          "share": 0.6
+        },
+        {
+          "name": "linux",
+          "share": 0.4
+        }
+      ],
+      "channels": [
+        {
+          "name": "exe",
+          "share": 0.6
+        },
+        {
+          "name": "appimage",
+          "share": 0.2
+        },
+        {
+          "name": "deb",
+          "share": 0.2
+        }
+      ],
+      "olderChecks": 2
+    },
+    "month": {
+      "days": 30,
+      "installations": 6,
+      "countries": [
+        {
+          "code": "IN",
+          "installations": 3,
+          "withoutPlace": 1
+        },
+        {
+          "code": "DE",
+          "installations": 1,
+          "withoutPlace": 0
+        },
+        {
+          "code": "US",
+          "installations": 1,
+          "withoutPlace": 0
+        }
+      ],
+      "withoutCountry": 1,
+      "places": [
+        {
+          "lat": 13,
+          "lon": 77.6,
+          "name": "Bengaluru",
+          "country": "IN",
+          "installations": 1,
+          "lastSeen": 20887
+        },
+        {
+          "lat": 11.9,
+          "lon": 75.4,
+          "name": "Kannur",
+          "country": "IN",
+          "installations": 1,
+          "lastSeen": 20887
+        },
+        {
+          "lat": 52.5,
+          "lon": 13.4,
+          "name": "Berlin",
+          "country": "DE",
+          "installations": 1,
+          "lastSeen": 20886
+        },
+        {
+          "lat": 30.3,
+          "lon": -97.7,
+          "name": "Austin",
+          "country": "US",
+          "installations": 1,
+          "lastSeen": 20885
+        }
+      ],
+      "versions": [
+        {
+          "name": "2.3.0",
+          "share": 0.5
+        },
+        {
+          "name": "2.3.1",
+          "share": 0.5
+        }
+      ],
+      "systems": [
+        {
+          "name": "windows",
+          "share": 0.5
+        },
+        {
+          "name": "linux",
+          "share": 0.333
+        },
+        {
+          "name": "macos",
+          "share": 0.167
+        }
+      ],
+      "channels": [
+        {
+          "name": "exe",
+          "share": 0.5
+        },
+        {
+          "name": "appimage",
+          "share": 0.167
+        },
+        {
+          "name": "deb",
+          "share": 0.167
+        },
+        {
+          "name": "source",
+          "share": 0.167
+        }
+      ],
+      "olderChecks": 3
+    },
+    "halfYear": {
+      "days": 180,
+      "installations": 9,
+      "countries": [
+        {
+          "code": "IN",
+          "installations": 5,
+          "withoutPlace": 2
+        },
+        {
+          "code": "DE",
+          "installations": 1,
+          "withoutPlace": 0
+        },
+        {
+          "code": "US",
+          "installations": 1,
+          "withoutPlace": 0
+        }
+      ],
+      "withoutCountry": 2,
+      "places": [
+        {
+          "lat": 11.9,
+          "lon": 75.4,
+          "name": "Kannur",
+          "country": "IN",
+          "installations": 2,
+          "lastSeen": 20887
+        },
+        {
+          "lat": 13,
+          "lon": 77.6,
+          "name": "Bengaluru",
+          "country": "IN",
+          "installations": 1,
+          "lastSeen": 20887
+        },
+        {
+          "lat": 52.5,
+          "lon": 13.4,
+          "name": "Berlin",
+          "country": "DE",
+          "installations": 1,
+          "lastSeen": 20886
+        },
+        {
+          "lat": 30.3,
+          "lon": -97.7,
+          "name": "Austin",
+          "country": "US",
+          "installations": 1,
+          "lastSeen": 20885
+        }
+      ],
+      "versions": [
+        {
+          "name": "2.3.0",
+          "share": 0.667
+        },
+        {
+          "name": "2.3.1",
+          "share": 0.333
+        }
+      ],
+      "systems": [
+        {
+          "name": "windows",
+          "share": 0.556
+        },
+        {
+          "name": "linux",
+          "share": 0.333
+        },
+        {
+          "name": "macos",
+          "share": 0.111
+        }
+      ],
+      "channels": [
+        {
+          "name": "exe",
+          "share": 0.556
+        },
+        {
+          "name": "appimage",
+          "share": 0.222
+        },
+        {
+          "name": "deb",
+          "share": 0.111
+        },
+        {
+          "name": "source",
+          "share": 0.111
+        }
+      ],
+      "olderChecks": 4
+    },
+    "all": {
+      "days": null,
+      "installations": 10,
+      "countries": [
+        {
+          "code": "IN",
+          "installations": 5,
+          "withoutPlace": 2
+        },
+        {
+          "code": "DE",
+          "installations": 2,
+          "withoutPlace": 0
+        },
+        {
+          "code": "US",
+          "installations": 1,
+          "withoutPlace": 0
+        }
+      ],
+      "withoutCountry": 2,
+      "places": [
+        {
+          "lat": 52.5,
+          "lon": 13.4,
+          "name": "Berlin",
+          "country": "DE",
+          "installations": 2,
+          "lastSeen": null
+        },
+        {
+          "lat": 11.9,
+          "lon": 75.4,
+          "name": "Kannur",
+          "country": "IN",
+          "installations": 2,
+          "lastSeen": null
+        },
+        {
+          "lat": 30.3,
+          "lon": -97.7,
+          "name": "Austin",
+          "country": "US",
+          "installations": 1,
+          "lastSeen": null
+        },
+        {
+          "lat": 13,
+          "lon": 77.6,
+          "name": "Bengaluru",
+          "country": "IN",
+          "installations": 1,
+          "lastSeen": null
+        }
+      ],
+      "versions": null,
+      "systems": [
+        {
+          "name": "windows",
+          "share": 0.6
+        },
+        {
+          "name": "linux",
+          "share": 0.3
+        },
+        {
+          "name": "macos",
+          "share": 0.1
+        }
+      ],
+      "channels": [
+        {
+          "name": "exe",
+          "share": 0.6
+        },
+        {
+          "name": "appimage",
+          "share": 0.2
+        },
+        {
+          "name": "deb",
+          "share": 0.1
+        },
+        {
+          "name": "source",
+          "share": 0.1
+        }
+      ],
+      "olderChecks": null
+    }
+  },
+  "trend": {
+    "start": 20708,
+    "counts": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      1,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      1,
+      1,
+      0,
+      1,
+      2,
+      3,
+      2
+    ]
+  },
+  "downloads": {
+    "total": 0,
+    "packages": [
+      {
+        "format": "exe",
+        "count": 0
+      },
+      {
+        "format": "appimage",
+        "count": 0
+      },
+      {
+        "format": "deb",
+        "count": 0
+      }
+    ]
+  }
+}

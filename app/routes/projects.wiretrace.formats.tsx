@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 import { Link } from 'react-router';
 import { DocumentPage } from '~/components/DocumentPage';
-import { checkDocument } from '~/lib/docs/document';
+import { checkWireTraceDocuments } from '~/lib/docs/wiretrace-documents.server';
 import { pageMeta } from '~/lib/page-meta';
 import { PROSE_LINK } from '~/lib/prose-link';
 import { breadcrumbSchema } from '~/lib/structured-data';
 
-import formats from 'virtual:document/content/projects/wiretrace/docs/line-formats.html';
+import formats from 'virtual:document/wiretrace/line-formats.html';
 import { meta as wtMeta } from '../../content/projects/wiretrace/meta';
 import { docs } from '../../content/projects/wiretrace/content';
 
@@ -15,14 +15,15 @@ import { docs } from '../../content/projects/wiretrace/content';
  *
  * How WireTrace reads the lines firmware prints, for firmware developers.
  * WireTrace writes it, and its tests run every example in it through the
- * program; the documents plugin reads WireTrace's own file. The build
- * refuses a reference of another version than the one the site describes.
+ * program; the documents plugin reads the file published with the
+ * release the site describes. The build refuses a reference of another
+ * version than the one the site describes.
  */
 
 const PATH = `${docs.formats.path}/`;
 
-export function loader() {
-  checkDocument(formats.document, docs.formats.file, wtMeta.version);
+export async function loader() {
+  await checkWireTraceDocuments();
   return null;
 }
 

@@ -12,9 +12,11 @@
  *
  * Building without the network: set `BUILD_DATA_DIR` to a folder holding
  * `releases/<owner>/<repository>.json` (GitHub's answer) for each project,
- * `policy/<owner>/<repository>/PRIVACY.md` and
- * `benchmarks/<owner>/<repository>.json` for WireTrace and, once the
- * update server has made one, `summary.json`. They are checked exactly as fetched data is. The
+ * `policy/<owner>/<repository>/PRIVACY.md` for WireTrace, the files of
+ * WireTrace's release the site reads (`benchmarks.json`, its documents and
+ * the release's `SHA256SUMS`) in `release/<owner>/<repository>/` (see
+ * `release-files.server.ts`) and, once the update server has made one,
+ * `summary.json`. They are checked exactly as fetched data is. The
  * deploy workflow never sets it, and a build in CI refuses it.
  */
 import { readFile } from 'node:fs/promises';
@@ -22,7 +24,9 @@ import { join } from 'node:path';
 
 import { type Policy, PolicyError, parsePolicy } from '../privacy/policy';
 import { BenchmarksError, type ReleaseBenchmarks, readBenchmarks } from './benchmarks';
+import { localFolder } from './build-folder.server';
 import { BuildDataError, fetchJson, fetchText } from './fetch-json.server';
+import { releaseText } from './release-files.server';
 import { type Release, readReleases, releasesApi, repositoryOf } from './releases';
 import { SUMMARY_MAX_BYTES, type UsageSummary, readUsageSummary } from './usage-summary';
 
@@ -34,19 +38,6 @@ const POLICY_MAX_BYTES = 256 * 1024;
 /** The benchmarks' file, published with each release. */
 const BENCHMARKS_FILE = 'benchmarks.json';
 const BENCHMARKS_MAX_BYTES = 1024 * 1024;
-/** Where GitHub sends a download of a release's file on to: its hosts
- *  for release files, the newer and the older. */
-const RELEASE_ASSET_HOSTS = ['release-assets.githubusercontent.com', 'objects.githubusercontent.com'] as const;
-
-/** The folder to read the data from instead of the network, if set. */
-function localFolder(): string | null {
-  const folder = process.env.BUILD_DATA_DIR;
-  if (!folder) return null;
-  if (process.env.CI === 'true') {
-    throw new BuildDataError('BUILD_DATA_DIR is for building without the network, never for a build in CI');
-  }
-  return folder;
-}
 
 async function readLocal(name: string, missingIsNull: boolean): Promise<unknown> {
   const folder = localFolder() as string;
@@ -195,17 +186,12 @@ export function getReleaseBenchmarks(project: { readonly githubUrl: string; read
   let pending = benchmarks.get(key);
   if (!pending) {
     pending = getProjectReleases(project).then(async () => {
-      const repository = repositoryOf(project.githubUrl);
-      const value = localFolder()
-        ? await readLocal(join('benchmarks', `${repository}.json`), false)
-        : await fetchJson(`https://github.com/${repository}/releases/download/v${project.version}/${BENCHMARKS_FILE}`, {
-            maxBytes: BENCHMARKS_MAX_BYTES,
-            timeoutMs: TIMEOUT_MS,
-            missingIsNull: true,
-            redirectHosts: RELEASE_ASSET_HOSTS,
-          });
-      if (value === null) {
-        throw new BuildDataError(`WireTrace ${project.version} was published without ${BENCHMARKS_FILE}`);
+      const text = await releaseText(project, BENCHMARKS_FILE, BENCHMARKS_MAX_BYTES);
+      let value: unknown;
+      try {
+        value = JSON.parse(text) as unknown;
+      } catch {
+        throw new BuildDataError(`the ${BENCHMARKS_FILE} of version ${project.version} is not JSON`);
       }
       try {
         return readBenchmarks(value, project.version);

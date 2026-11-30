@@ -101,6 +101,25 @@ export interface MachineReport {
   readonly lineExample: string;
   readonly method: BenchmarkMethod;
   readonly measurements: Readonly<Partial<Record<MeasurementKey, Measurement>>>;
+  /** Why a kind of measurement was not made, by the tool's name for it. */
+  readonly notMeasured: Readonly<Record<string, string>>;
+}
+
+/** The measurements each reason the tool gives covers
+ *  (`cannot_measure` in WireTrace's `tools/benchmark.py`). */
+const REASON_KEYS: Readonly<Record<string, readonly MeasurementKey[]>> = {
+  pseudo_terminal: ['pty_lines', 'pty_bytes'],
+  port_pair: ['pair_lines', 'pair_bytes'],
+};
+
+/** Why `key` was not measured on the machine of `report`, as the tool
+ *  says it, or null when the report says nothing. */
+export function whyNotMeasured(report: MachineReport, key: MeasurementKey): string | null {
+  for (const [name, keys] of Object.entries(REASON_KEYS)) {
+    const reason = report.notMeasured[name];
+    if (reason !== undefined && keys.includes(key)) return reason;
+  }
+  return null;
 }
 
 export class BenchmarksError extends Error {
@@ -326,8 +345,9 @@ export function readMachineReport(value: unknown, version: string, commit: strin
   if (typeof notMeasured !== 'object' || notMeasured === null || Array.isArray(notMeasured)) {
     throw new BenchmarksError('the measurements not made are not an object');
   }
+  const reasons: Record<string, string> = {};
   for (const [key, reason] of Object.entries(notMeasured)) {
-    text(reason, `the reason ${key} was not measured`);
+    reasons[key] = text(reason, `the reason ${key} was not measured`);
   }
   return {
     machine,
@@ -336,6 +356,7 @@ export function readMachineReport(value: unknown, version: string, commit: strin
     lineExample: text(line.example, "the line's example"),
     method,
     measurements,
+    notMeasured: reasons,
   };
 }
 

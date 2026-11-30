@@ -197,7 +197,7 @@ export const features: readonly FeatureItem[] = [
   {
     title: 'Verified updates',
     description:
-      "WireTrace checks for a new version when it starts and every 12 hours while it is open. A new version is accepted only if it carries a valid signature, and installed only when you choose; until then it stays offered in the status bar. Help returns to the previous version, verified the same way.",
+      "Checking for new versions automatically is your choice. A new version is accepted only if it carries a valid signature, and installed only when you choose; until then it stays offered in the status bar. Help returns to the previous version, verified the same way.",
   },
   {
     title: 'Diagnostic log',
@@ -279,10 +279,9 @@ export const benchmarks = {
 } as const;
 
 /** WireTrace's documents on this site. Each is WireTrace's own file, made
- *  by its `tools/make_web_documents.py` for the version the site describes
- *  and kept, with the `SHA256SUMS` the tool's output gives, in
- *  `content/projects/wiretrace/docs/`. The site gives each its address,
- *  its name in the breadcrumbs and its description. */
+ *  by its `tools/make_web_documents.py` and published with the release the
+ *  site describes (`file` is its name there, without `.html`). The site
+ *  gives each its address, its name in the breadcrumbs and its description. */
 export const docs = {
   guide: {
     path: '/projects/wiretrace/guide',

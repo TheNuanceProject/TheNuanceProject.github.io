@@ -9,16 +9,18 @@ import { UsageTrend } from '~/components/usage/UsageTrend';
 import { countryNames } from '~/lib/build-data/country-names.server';
 import { getUsageSummary } from '~/lib/build-data/data.server';
 import {
-  MAP_PERIOD_DAYS,
+  PERIOD_NAMES,
   type PackageFormat,
+  type PeriodName,
   UNKNOWN_COUNTRY,
+  type UsagePeriod,
   type UsageShare,
   type UsageSummary,
   countryCodes,
   dayDate,
 } from '~/lib/build-data/usage-summary';
 import { useLiveSummary } from '~/lib/usage/live-summary';
-import { type CountKind, type Locate, countOf, lastSeen, placeTitle } from '~/lib/usage/places';
+import { type Locate, placeTitle } from '~/lib/usage/places';
 import { withRegionNames } from '~/lib/usage/region-names';
 import { loadLevel, locator } from '~/lib/usage/world';
 import { pageMeta } from '~/lib/page-meta';
@@ -34,25 +36,48 @@ import { usage } from '../../content/projects/wiretrace/content';
  *
  * Made from the update server's public summary. The page is built with
  * the summary of that moment, and when it opens in a browser it reads the
- * current one, which the server makes every 15 minutes (`useLiveSummary`).
- * It holds totals only. Every figure covers a period ending with the UTC
- * day the summary was made, and counts each installation once in it, so
- * the places add up to their countries and the countries to the total.
- * Until the server has made its first summary the page says so, and shows
- * no figures.
+ * current one, which the server makes every 5 minutes (`useLiveSummary`).
+ * It holds totals only. One choice of period at the top sets every figure,
+ * the map and the tables. Each installation is counted once in a period,
+ * where and in the version it last checked. Until the server has made its
+ * first summary the page says so, and shows no figures.
  */
 
 const TITLE = 'Where WireTrace is used';
 const DESCRIPTION =
-  'Active WireTrace installations, the countries and cities they are in, and the versions and systems they run, from the update checks.';
+  'WireTrace installations, the countries and cities they are in, and the versions and systems they run, from the update checks.';
 const PATH = `${usage.path}/`;
-const period = `${MAP_PERIOD_DAYS} days`;
+/** Places listed on one page of the table. */
+const PLACES_PER_PAGE = 25;
+
+/** The periods as the page offers them, and how its texts name them. */
+const PERIOD_WORDS: Readonly<Record<PeriodName, { label: string; text: string }>> = {
+  today: { label: 'Today', text: 'today' },
+  week: { label: '7 days', text: 'the last 7 days' },
+  month: { label: '30 days', text: 'the last 30 days' },
+  halfYear: { label: '180 days', text: 'the last 180 days' },
+  all: { label: 'All time', text: 'all time' },
+};
+const PERIODS = PERIOD_NAMES.map((name) => ({ name, ...PERIOD_WORDS[name] }));
+const DEFAULT_PERIOD: PeriodName = 'month';
 
 /** How the summary names systems, and how the page writes them. */
 const SYSTEM_NAMES: Readonly<Record<string, string>> = {
   windows: 'Windows',
   linux: 'Linux',
   macos: 'macOS',
+  other: 'Other',
+};
+
+/** How the summary names the kinds of installation, and how the page
+ *  writes them. */
+const CHANNEL_NAMES: Readonly<Record<string, string>> = {
+  exe: 'Windows installer',
+  appimage: 'AppImage',
+  deb: 'Debian package',
+  app: 'macOS app',
+  source: 'From source',
+  packaged: 'Other package',
   other: 'Other',
 };
 
@@ -75,6 +100,7 @@ const madeAtFormat = new Intl.DateTimeFormat('en-US', {
   timeZone: 'UTC',
 });
 const shortDay = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+const longDay = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
 const number = new Intl.NumberFormat('en-US');
 const percent = new Intl.NumberFormat('en-US', { style: 'percent', maximumFractionDigits: 0 });
 
@@ -153,12 +179,22 @@ function Count({ value }: { value: number }) {
   return <span className={value === 0 ? 'text-text-tertiary' : undefined}>{number.format(value)}</span>;
 }
 
-function Shares({ title, rows, name }: { title: string; rows: readonly UsageShare[]; name: (value: string) => string }) {
+function Shares({
+  title,
+  rows,
+  name,
+  none,
+}: {
+  title: string;
+  rows: readonly UsageShare[];
+  name: (value: string) => string;
+  none: string;
+}) {
   return (
     <div className="flex min-w-0 flex-col gap-3">
       <h3 className="font-sans text-label uppercase text-text-tertiary">{title}</h3>
       {rows.length === 0 ? (
-        <p className="font-sans text-ui-lg text-text-secondary">None in the last {period}.</p>
+        <p className="font-sans text-ui-lg text-text-secondary">{none}</p>
       ) : (
         <ul className="m-0 flex list-none flex-col gap-3 p-0">
           {rows.map((row) => (
@@ -174,20 +210,55 @@ function Shares({ title, rows, name }: { title: string; rows: readonly UsageShar
   );
 }
 
-const TOGGLE: readonly { kind: CountKind; label: string }[] = [
-  { kind: 'installations', label: 'Installations' },
-  { kind: 'legacy', label: '1.x checks' },
+const SEGMENT =
+  'min-h-(--size-control-lg) rounded-sm px-(--size-control-padding-md) font-sans text-ui font-medium text-text-secondary transition-colors duration-(--duration-fast) hover:bg-divider aria-pressed:bg-text aria-pressed:text-paper';
+
+/** A choice of one of a few, as a row of buttons, one pressed. */
+function Segments<T extends string>({
+  label,
+  options,
+  value,
+  onChange,
+}: {
+  label: string;
+  options: readonly { name: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div role="group" aria-label={label} className="inline-flex flex-wrap gap-1 rounded-md border border-edge p-1">
+      {options.map((option) => (
+        <button
+          key={option.name}
+          type="button"
+          aria-pressed={value === option.name}
+          onClick={() => onChange(option.name)}
+          className={SEGMENT}
+        >
+          {option.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+type PlaceOrder = 'latest' | 'installations';
+const PLACE_ORDERS: readonly { name: PlaceOrder; label: string }[] = [
+  { name: 'latest', label: 'Latest' },
+  { name: 'installations', label: 'Most' },
 ];
 
 export default function WireTraceUsage({ loaderData }: Route.ComponentProps) {
   const summary = useLiveSummary(loaderData.summary, usage.summaryUrl);
-  // The built names cover every country on the map and in the built
-  // summary; one that only the current summary holds is named here.
+  // The built names cover every country in the built summary; one that
+  // only the current summary holds is named here.
   const names = useMemo(
     () => withRegionNames(loaderData.names, summary === null ? [] : countryCodes(summary)),
     [loaderData.names, summary]
   );
-  const [kind, setKind] = useState<CountKind>('installations');
+  const [periodName, setPeriodName] = useState<PeriodName>(DEFAULT_PERIOD);
+  const [order, setOrder] = useState<PlaceOrder>('latest');
+  const [page, setPage] = useState(0);
   const [locate, setLocate] = useState<Locate | null>(null);
   const globe = useRef<GlobeHandle>(null);
   const globeFrame = useRef<HTMLDivElement>(null);
@@ -202,55 +273,50 @@ export default function WireTraceUsage({ loaderData }: Route.ComponentProps) {
         if (alive) setLocate(() => locator(level));
       })
       .catch(() => {
-        // Such places keep the name of their kind.
+        // Such places keep a plain name.
       });
     return () => {
       alive = false;
     };
   }, []);
 
-  const places = useMemo(() => summary?.places ?? [], [summary]);
+  const chosen = PERIOD_WORDS[periodName];
+  const period: UsagePeriod | null = summary?.periods[periodName] ?? null;
+  const places = useMemo(() => period?.places ?? [], [period]);
   const titles = useMemo(() => places.map((place) => placeTitle(place, names, locate)), [places, names, locate]);
-  const listed = useMemo(
-    () =>
-      places
-        .map((place, index) => ({ place, index, title: titles[index] }))
-        .filter((row) => countOf(row.place, kind) > 0)
-        .sort(
+  const listed = useMemo(() => {
+    const rows = places.map((place, index) => ({ place, index, title: titles[index] }));
+    return order === 'latest' && periodName !== 'all'
+      ? rows
+      : [...rows].sort(
           (a, b) =>
-            countOf(b.place, kind) - countOf(a.place, kind) ||
-            lastSeen(b.place) - lastSeen(a.place) ||
+            b.place.installations - a.place.installations ||
             (a.title?.name ?? '').localeCompare(b.title?.name ?? '', 'en')
-        ),
-    [places, titles, kind]
-  );
-  const countries = useMemo(() => {
-    if (!summary) return [];
-    const legacy = new Map<string, number>();
-    const placeCount = new Map<string, number>();
-    for (const place of summary.places) {
-      if (place.legacy) legacy.set(place.country, (legacy.get(place.country) ?? 0) + place.legacy.count);
-      if (place.installations) placeCount.set(place.country, (placeCount.get(place.country) ?? 0) + 1);
-    }
-    const rows = summary.countries.map(({ code, installations }) => ({ code, installations }));
-    for (const code of legacy.keys()) {
-      if (code !== UNKNOWN_COUNTRY && !rows.some((row) => row.code === code)) rows.push({ code, installations: 0 });
-    }
-    return rows
-      .map((row) => ({
-        ...row,
-        name: names[row.code] ?? row.code,
-        places: placeCount.get(row.code) ?? 0,
-        legacy: legacy.get(row.code) ?? 0,
-      }))
-      .sort((a, b) => b.installations - a.installations || b.legacy - a.legacy || a.name.localeCompare(b.name, 'en'));
-  }, [summary, names]);
+        );
+  }, [places, titles, order, periodName]);
+  const pages = Math.max(1, Math.ceil(listed.length / PLACES_PER_PAGE));
+  const shownPage = Math.min(page, pages - 1);
+  const onPage = listed.slice(shownPage * PLACES_PER_PAGE, (shownPage + 1) * PLACES_PER_PAGE);
 
+  const countries = useMemo(() => {
+    if (!period) return [];
+    const placeCount = new Map<string, number>();
+    for (const place of period.places) placeCount.set(place.country, (placeCount.get(place.country) ?? 0) + 1);
+    return period.countries
+      .map((row) => ({ ...row, name: names[row.code] ?? row.code, places: placeCount.get(row.code) ?? 0 }))
+      .sort((a, b) => b.installations - a.installations || a.name.localeCompare(b.name, 'en'));
+  }, [period, names]);
+
+  const choosePeriod = (name: PeriodName) => {
+    setPeriodName(name);
+    setPage(0);
+  };
   const show = (index: number) => {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     globeFrame.current?.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
     globe.current?.flyTo(index);
   };
+  const none = `None in ${chosen.text}.`;
 
   return (
     <Container width="default">
@@ -269,38 +335,38 @@ export default function WireTraceUsage({ loaderData }: Route.ComponentProps) {
         </p>
         {summary !== null && (
           <p className="mt-4 font-sans text-caption text-text-tertiary">
-            Updated {madeAtText(summary)}, every 15 minutes. Days are UTC.
+            Updated {madeAtText(summary)}, every 5 minutes. Days are UTC.
           </p>
         )}
       </section>
 
-      {summary === null ? (
+      {summary === null || period === null ? (
         <section className="border-t border-divider py-16 md:py-20">
           <Prose>
-            <p>
-              The figures appear here once the update server has counted its first full day of update checks
-              from {wtMeta.title} 2.0.
-            </p>
+            <p>The figures appear here once the update server has made its first summary.</p>
           </Prose>
         </section>
       ) : (
         <div className="flex flex-col gap-8 pb-24 md:pb-32">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+            <Segments label="Period" options={PERIODS} value={periodName} onChange={choosePeriod} />
+            <p className="font-sans text-caption text-text-tertiary">Every figure below covers {chosen.text}.</p>
+          </div>
+
           <Card label="Figures">
-            <dl className="-mt-5 mb-0 grid grid-cols-2 gap-x-6 sm:grid-cols-4">
-              <Figure label="Today" value={summary.active.today} note="Installations active today" />
-              <Figure label="This week" value={summary.active.week} note="Active in the last 7 days" />
-              <Figure label="This month" value={summary.active.month} note={`Active in the last ${period}`} />
-              <Figure label="Six months" value={summary.active.halfYear} note="Active in the last 180 days" />
-            </dl>
-            <dl className="-mt-6 -mb-5 grid grid-cols-2 gap-x-6 border-t border-divider sm:grid-cols-4">
-              <Figure label="Countries" value={summary.countries.length} note={`With an active installation, ${period}`} />
+            <dl className="-my-5 grid grid-cols-2 gap-x-6 sm:grid-cols-4">
               <Figure
-                label="Places"
-                value={places.filter((place) => place.installations).length}
-                note={`Cities and areas, ${period}`}
+                label="Installations"
+                value={period.installations}
+                note={periodName === 'all' ? 'Counted since counting began' : `Checked in ${chosen.text}`}
               />
-              <Figure label="1.x checks" value={summary.legacyChecks} note={`From WireTrace 1.x, ${period}`} />
-              <Figure label="Downloads" value={summary.downloads.total} note="All packages, as GitHub counts them" />
+              <Figure label="Countries" value={period.countries.length} note={`With an installation, ${chosen.text}`} />
+              <Figure label="Places" value={period.places.length} note={`Cities, ${chosen.text}`} />
+              {period.olderChecks === null ? (
+                <Figure label="Downloads" value={summary.downloads.total} note="All packages, as GitHub counts them" />
+              ) : (
+                <Figure label="Older checks" value={period.olderChecks} note="Update checks from versions before 2.3" />
+              )}
             </dl>
           </Card>
 
@@ -310,67 +376,61 @@ export default function WireTraceUsage({ loaderData }: Route.ComponentProps) {
                 id={ids.places}
                 title="Places"
                 note={
-                  kind === 'installations'
-                    ? `Installations active in the last ${period}, at the place of their update checks`
-                    : `Update checks from WireTrace 1.x in the last ${period}, at the place they came from`
+                  periodName === 'all'
+                    ? 'Where each installation was first counted'
+                    : `Installations at the place of their latest update check, ${chosen.text}`
                 }
               />
-              <div role="group" aria-label="Count" className="inline-flex gap-1 rounded-md border border-edge p-1">
-                {TOGGLE.map((option) => (
-                  <button
-                    key={option.kind}
-                    type="button"
-                    aria-pressed={kind === option.kind}
-                    onClick={() => setKind(option.kind)}
-                    className="min-h-(--size-control-lg) rounded-sm px-(--size-control-padding-md) font-sans text-ui font-medium text-text-secondary transition-colors duration-(--duration-fast) hover:bg-divider aria-pressed:bg-text aria-pressed:text-paper"
-                  >
-                    {option.label}
-                  </button>
-                ))}
-              </div>
+              {periodName !== 'all' && (
+                <Segments
+                  label="Order of places"
+                  options={PLACE_ORDERS}
+                  value={order}
+                  onChange={(value) => {
+                    setOrder(value);
+                    setPage(0);
+                  }}
+                />
+              )}
             </div>
             <div className="flex flex-wrap items-stretch gap-6">
               <div ref={globeFrame} className="flex min-w-0 grow-[999] basis-128 flex-col gap-3">
-                <UsageGlobe ref={globe} places={places} titles={titles} kind={kind} day={summary.day} />
+                <UsageGlobe ref={globe} places={places} titles={titles} period={chosen.text} day={summary.day} />
                 <ul className="m-0 flex list-none flex-wrap gap-x-5 gap-y-2 p-0 font-sans text-caption text-text-secondary">
                   <li className="inline-flex items-center gap-2">
                     <span aria-hidden="true" className="size-3 rounded-full bg-accent-strong" />
                     City, placed to about 11 km
                   </li>
                   <li className="inline-flex items-center gap-2">
-                    <span aria-hidden="true" className="size-3 rounded-full border border-dashed border-accent-strong" />
-                    Area, about 100 km across, until Dec 17, 2026
-                  </li>
-                  <li className="inline-flex items-center gap-2">
                     <span aria-hidden="true" className="h-3 w-4 rounded-xs bg-map-land-used" />
-                    {kind === 'installations' ? 'Country with installations' : 'Country with 1.x checks'}
+                    Country with installations
                   </li>
                   <li className="text-text-tertiary">
                     Drag to turn; scroll, pinch or double-click to zoom; arrow keys, + and &minus; work too.
                   </li>
                 </ul>
               </div>
-              <div className="min-w-0 grow basis-88 overflow-x-auto">
+              <div className="flex min-w-0 grow basis-88 flex-col gap-3 overflow-x-auto">
                 <table className="w-full border-collapse font-sans text-ui">
                   <caption className="pb-2 text-left font-sans text-caption text-text-tertiary">
-                    {number.format(listed.length)} {listed.length === 1 ? 'place' : 'places'}, last {period}
+                    {number.format(listed.length)} {listed.length === 1 ? 'place' : 'places'}, {chosen.text}
                   </caption>
                   <thead>
                     <tr className="border-b border-divider">
                       <th scope="col" className="pb-2 text-left text-caption font-medium text-text-tertiary">Place</th>
-                      <th scope="col" className="pb-2 pl-4 text-right text-caption font-medium text-text-tertiary whitespace-nowrap">
-                        {kind === 'installations' ? 'Installations' : '1.x checks'}
-                      </th>
-                      <th scope="col" className="pb-2 pl-4 text-right text-caption font-medium text-text-tertiary whitespace-nowrap">Last seen</th>
+                      <th scope="col" className="pb-2 pl-4 text-right text-caption font-medium text-text-tertiary whitespace-nowrap">Installations</th>
+                      {periodName !== 'all' && (
+                        <th scope="col" className="pb-2 pl-4 text-right text-caption font-medium text-text-tertiary whitespace-nowrap">Last check</th>
+                      )}
                     </tr>
                   </thead>
                   <tbody>
-                    {listed.length === 0 ? (
+                    {onPage.length === 0 ? (
                       <tr>
-                        <td colSpan={3} className="py-3 text-text-secondary">None in the last {period}.</td>
+                        <td colSpan={3} className="py-3 text-text-secondary">{none}</td>
                       </tr>
                     ) : (
-                      listed.map(({ place, index, title }) => (
+                      onPage.map(({ place, index, title }) => (
                         <tr
                           key={index}
                           className="border-b border-divider align-top"
@@ -387,20 +447,33 @@ export default function WireTraceUsage({ loaderData }: Route.ComponentProps) {
                               className="flex min-h-(--size-target-min) cursor-pointer flex-col items-start gap-0.5 text-left"
                             >
                               <span className="text-text whitespace-nowrap">{title?.name}</span>
-                              <span className="text-caption text-text-tertiary">
-                                {[title?.country, place.kind === 'area' ? 'Area' : 'City'].filter(Boolean).join(' · ')}
-                              </span>
+                              {title?.country && <span className="text-caption text-text-tertiary">{title.country}</span>}
                             </button>
                           </td>
-                          <td className="py-2 pl-4 text-right font-mono text-mono tabular-nums">
-                            <Count value={countOf(place, kind)} />
-                          </td>
-                          <td className="py-2 pl-4 text-right whitespace-nowrap text-text-secondary">{dayText(lastSeen(place), summary.day)}</td>
+                          <td className="py-2 pl-4 text-right font-mono text-mono tabular-nums">{number.format(place.installations)}</td>
+                          {periodName !== 'all' && (
+                            <td className="py-2 pl-4 text-right whitespace-nowrap text-text-secondary">
+                              {place.lastSeen === null ? '' : dayText(place.lastSeen, summary.day)}
+                            </td>
+                          )}
                         </tr>
                       ))
                     )}
                   </tbody>
                 </table>
+                {pages > 1 && (
+                  <nav aria-label="Pages of places" className="flex items-center justify-between gap-3 font-sans text-caption text-text-secondary">
+                    <button type="button" className={SEGMENT} disabled={shownPage === 0} onClick={() => setPage(shownPage - 1)}>
+                      Previous
+                    </button>
+                    <span>
+                      Page {number.format(shownPage + 1)} of {number.format(pages)}
+                    </span>
+                    <button type="button" className={SEGMENT} disabled={shownPage >= pages - 1} onClick={() => setPage(shownPage + 1)}>
+                      Next
+                    </button>
+                  </nav>
+                )}
               </div>
             </div>
           </Card>
@@ -410,7 +483,7 @@ export default function WireTraceUsage({ loaderData }: Route.ComponentProps) {
               <div className="flex flex-wrap items-end justify-between gap-4">
                 <CardHeading
                   id={ids.trend}
-                  title="Active installations, day by day"
+                  title="Installations, day by day"
                   note={`The last ${number.format(summary.trend.counts.length)} days. An installation counts once a day.`}
                 />
                 <p className="flex items-baseline gap-2">
@@ -426,9 +499,9 @@ export default function WireTraceUsage({ loaderData }: Route.ComponentProps) {
 
           <div className="grid gap-8 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
             <Card labelledBy={ids.countries}>
-              <CardHeading id={ids.countries} title="Countries" note={`The last ${period}`} />
-              {countries.length === 0 && summary.withoutCountry === 0 ? (
-                <p className="font-sans text-ui-lg text-text-secondary">None in the last {period}.</p>
+              <CardHeading id={ids.countries} title="Countries" note={`Installations, ${chosen.text}`} />
+              {countries.length === 0 && period.withoutCountry === 0 ? (
+                <p className="font-sans text-ui-lg text-text-secondary">{none}</p>
               ) : (
                 <div className="min-w-0 overflow-x-auto">
                   <table className="w-full border-collapse font-sans text-ui">
@@ -438,42 +511,31 @@ export default function WireTraceUsage({ loaderData }: Route.ComponentProps) {
                         <th scope="col" className="pb-2 pl-4 text-right text-caption font-medium text-text-tertiary">Installations</th>
                         <th scope="col" className="hidden pb-2 pl-4 text-left text-caption font-medium text-text-tertiary sm:table-cell">Share</th>
                         <th scope="col" className="pb-2 pl-4 text-right text-caption font-medium text-text-tertiary">Places</th>
-                        <th scope="col" className="pb-2 pl-4 text-right text-caption font-medium text-text-tertiary whitespace-nowrap">1.x</th>
                       </tr>
                     </thead>
                     <tbody>
-                      {countries.map((row) => (
-                        <tr key={row.code} className="border-b border-divider">
-                          <td className="py-2 text-text whitespace-nowrap">{row.name}</td>
-                          <td className="py-2 pl-4 text-right font-mono text-mono tabular-nums"><Count value={row.installations} /></td>
+                      {[
+                        ...countries.map((row) => ({ key: row.code, name: row.name, installations: row.installations, places: row.places })),
+                        ...(period.withoutCountry > 0
+                          ? [{ key: UNKNOWN_COUNTRY, name: 'Location unknown', installations: period.withoutCountry, places: null }]
+                          : []),
+                      ].map((row) => (
+                        <tr key={row.key} className="border-b border-divider">
+                          <td className={`py-2 whitespace-nowrap ${row.places === null ? 'text-text-secondary' : 'text-text'}`}>{row.name}</td>
+                          <td className="py-2 pl-4 text-right font-mono text-mono tabular-nums">{number.format(row.installations)}</td>
                           <td className="hidden w-2/5 py-2 pl-4 sm:table-cell">
                             <span className="grid grid-cols-[minmax(0,1fr)_5ch] items-center gap-2">
-                              <Bar share={row.installations / Math.max(summary.active.month, 1)} />
+                              <Bar share={row.installations / Math.max(period.installations, 1)} />
                               <span className="text-right font-mono text-mono text-text-secondary tabular-nums">
-                                {percent.format(row.installations / Math.max(summary.active.month, 1))}
+                                {percent.format(row.installations / Math.max(period.installations, 1))}
                               </span>
                             </span>
                           </td>
-                          <td className="py-2 pl-4 text-right font-mono text-mono tabular-nums"><Count value={row.places} /></td>
-                          <td className="py-2 pl-4 text-right font-mono text-mono tabular-nums"><Count value={row.legacy} /></td>
+                          <td className="py-2 pl-4 text-right font-mono text-mono tabular-nums">
+                            {row.places === null ? '' : <Count value={row.places} />}
+                          </td>
                         </tr>
                       ))}
-                      {summary.withoutCountry > 0 && (
-                        <tr className="border-b border-divider">
-                          <td className="py-2 text-text-secondary">Location unknown</td>
-                          <td className="py-2 pl-4 text-right font-mono text-mono tabular-nums">{number.format(summary.withoutCountry)}</td>
-                          <td className="hidden w-2/5 py-2 pl-4 sm:table-cell">
-                            <span className="grid grid-cols-[minmax(0,1fr)_5ch] items-center gap-2">
-                              <Bar share={summary.withoutCountry / Math.max(summary.active.month, 1)} />
-                              <span className="text-right font-mono text-mono text-text-secondary tabular-nums">
-                                {percent.format(summary.withoutCountry / Math.max(summary.active.month, 1))}
-                              </span>
-                            </span>
-                          </td>
-                          <td className="py-2 pl-4" />
-                          <td className="py-2 pl-4" />
-                        </tr>
-                      )}
                     </tbody>
                   </table>
                 </div>
@@ -481,9 +543,24 @@ export default function WireTraceUsage({ loaderData }: Route.ComponentProps) {
             </Card>
 
             <Card labelledBy={ids.versions}>
-              <CardHeading id={ids.versions} title="Versions and systems" note={`Share of installations, the last ${period}`} />
-              <Shares title="Version" rows={summary.versions} name={(value) => (value === 'other' ? 'Other' : `${wtMeta.title} ${value}`)} />
-              <Shares title="System" rows={summary.systems} name={(value) => SYSTEM_NAMES[value] ?? value} />
+              <CardHeading id={ids.versions} title="Versions and systems" note={`Share of installations, ${chosen.text}`} />
+              {period.versions === null ? (
+                <div className="flex min-w-0 flex-col gap-3">
+                  <h3 className="font-sans text-label uppercase text-text-tertiary">Version</h3>
+                  <p className="font-sans text-ui-lg text-text-secondary">
+                    A version is what installations run now: choose a shorter period to see them.
+                  </p>
+                </div>
+              ) : (
+                <Shares
+                  title="Version"
+                  rows={period.versions}
+                  name={(value) => (value === 'other' ? 'Other' : `${wtMeta.title} ${value}`)}
+                  none={none}
+                />
+              )}
+              <Shares title="System" rows={period.systems} name={(value) => SYSTEM_NAMES[value] ?? value} none={none} />
+              <Shares title="Installed as" rows={period.channels} name={(value) => CHANNEL_NAMES[value] ?? value} none={none} />
               <div className="flex flex-col gap-3 border-t border-divider pt-5">
                 <div className="flex items-baseline justify-between gap-3">
                   <h3 className="font-sans text-label uppercase text-text-tertiary">Downloads by package</h3>
@@ -511,27 +588,17 @@ export default function WireTraceUsage({ loaderData }: Route.ComponentProps) {
             </h2>
             <Prose className="text-ui-lg text-text-secondary">
               <p>
-                Made from the update checks of {wtMeta.title} 2.x, as of {madeAtText(summary)}. The update server
-                makes them every 15 minutes, and this page reads them when it opens. Every period ends with the
-                current day (UTC) and counts each installation once, in the place it first checked in from in that
-                period. Each installation is counted in the version it runs; an update from {wtMeta.title} 2.1 or
-                earlier shows once the checks made before it have left the period. A place is the city Cloudflare gives for the address of a check; its marker sits on that
-                city, rounded to about 11 km, never where a computer is. Checks counted before places were named by
-                city stay in their area of about 100 km, a square of one degree of latitude and longitude, whose
-                marker sits on its largest place and is named after it, from{' '}
-                <a href="https://www.geonames.org/" target="_blank" rel="noopener noreferrer" className={PROSE_LINK}>
-                  GeoNames
-                </a>{' '}
-                (
-                <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener noreferrer" className={PROSE_LINK}>
-                  CC BY 4.0
-                </a>
-                ). Update checks from {wtMeta.title} 1.x are counted apart, as checks, since they cannot be counted
-                as installations. The map and its town names are drawn in your browser from{' '}
+                Each installation of {wtMeta.title} 2.3 or later that checks for updates is counted once in a
+                period, where and in the version it last checked
+                {summary.countingSince === null ? '' : `, since ${longDay.format(new Date(`${dayDate(summary.countingSince)}T12:00:00Z`))}`}.
+                All time counts each installation where it was first counted. A place is the city Cloudflare gives
+                for the network a check came from, which can be a nearby town; its marker sits on that city, rounded
+                to about 11 km, never where a computer is. Update checks from versions before 2.3, which carry no
+                number, are counted as checks, never as installations. The map and its town names are drawn in your browser from{' '}
                 <a href="https://www.naturalearthdata.com/" target="_blank" rel="noopener noreferrer" className={PROSE_LINK}>
                   Natural Earth
                 </a>{' '}
-                data served by this site. How the figures are made is on the{' '}
+                data served by this site. What is collected is on the{' '}
                 <Link to="/privacy/" className={PROSE_LINK}>
                   privacy page
                 </Link>

@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { CopyButton } from '~/components/CopyButton';
 import { ThemedScreenshot } from '~/components/ThemedScreenshot';
 import { cn } from '~/lib/cn';
-import { plainText, type Block, type Cell, type Inline, type List, type Table } from '~/lib/docs/document';
+import { plainText, type Block, type Cell, type Inline, type LevelKind, type List, type Table } from '~/lib/docs/document';
 import { PROSE_LINK } from '~/lib/prose-link';
 
 /**
@@ -20,6 +20,16 @@ import { PROSE_LINK } from '~/lib/prose-link';
 const HEADING_LINK = 'text-text no-underline hover:text-accent-strong transition-colors duration-(--duration-fast)';
 const BLOCK = 'mb-6';
 const READING = 'font-serif text-reading text-text';
+/** A level's name in the colour WireTrace draws it in; the name itself
+ *  carries the meaning, the colour repeats it. A name of no level is data,
+ *  in the text colour. */
+const LEVEL_COLOURS: Readonly<Record<LevelKind, string>> = {
+  error: 'text-level-error',
+  warning: 'text-level-warning',
+  info: 'text-level-info',
+  debug: 'text-text-secondary',
+  command: 'text-level-command',
+};
 
 /** Inline content of a document: a paragraph's text, a lead, a caption. */
 export function Inlines({ content }: { content: readonly Inline[] }) {
@@ -61,7 +71,7 @@ function InlineNode({ node }: { node: Inline }) {
     case 'menu':
       return <span className="font-semibold whitespace-nowrap">{node.text}</span>;
     case 'level':
-      return <span className="font-mono font-medium">{node.text}</span>;
+      return <span className={cn('font-mono font-medium', node.kind === null ? 'text-text' : LEVEL_COLOURS[node.kind])}>{node.text}</span>;
     case 'link': {
       const children = <Inlines content={node.children} />;
       const { target } = node;

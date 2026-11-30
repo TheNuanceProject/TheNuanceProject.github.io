@@ -52,6 +52,18 @@ describe('the design tokens', () => {
     }
   });
 
+  it("give the website WireTrace's level colours, in both themes, and no other WireTrace colour", () => {
+    const [, css] = outputs().find(([path]) => path.endsWith('tokens.css'));
+    const { themes } = resolveThemes();
+    for (const level of ['error', 'warning', 'info', 'command']) {
+      for (const theme of ['light', 'dark']) {
+        const hex = themes[theme].values.get(`color.wiretrace.${level}`).hex.toLowerCase();
+        expect(css.toLowerCase()).toContain(`--color-level-${level}: ${hex}`);
+      }
+    }
+    expect(css).not.toMatch(/--color-wiretrace-/);
+  });
+
   it('measure contrast as WCAG does', () => {
     expect(contrast('#000000', '#ffffff')).toBeCloseTo(21, 5);
     expect(contrast('#ffffff', '#ffffff')).toBeCloseTo(1, 5);

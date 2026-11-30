@@ -5,7 +5,7 @@
  * The page is built with the update server's public summary as it was at
  * build time, so it shows figures at once and without JavaScript. When it
  * opens in a browser it reads the summary again from the update server,
- * which makes a new one every 15 minutes, and shows that one instead. The
+ * which makes a new one every 5 minutes, and shows that one instead. The
  * summary read in the browser is checked exactly as the build checks it
  * (`readUsageSummary`). If it cannot be read, or is not exactly a
  * summary, or was made before the one the page was built with, the page
@@ -70,7 +70,7 @@ export async function fetchLiveSummary(
 
 /**
  * The summary to show: `next` unless it was made before `current`. The
- * server makes one every 15 minutes, each later than the last.
+ * server makes one every 5 minutes, each later than the last.
  */
 export function laterSummary(current: UsageSummary | null, next: UsageSummary): UsageSummary {
   return current === null || next.madeAt >= current.madeAt ? next : current;

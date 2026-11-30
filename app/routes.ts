@@ -18,6 +18,7 @@ export default [
   route('projects/wiretrace/usage', 'routes/projects.wiretrace.usage.tsx'),
   route('projects/wiretrace/guide', 'routes/projects.wiretrace.guide.tsx'),
   route('projects/wiretrace/formats', 'routes/projects.wiretrace.formats.tsx'),
+  route('projects/wiretrace/feedback', 'routes/projects.wiretrace.feedback.tsx'),
   route('writing', 'routes/writing.tsx'),
   route('writing/:slug', 'routes/writing.$slug.tsx'),
   route('privacy', 'routes/privacy.tsx'),

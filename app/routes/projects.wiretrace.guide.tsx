@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: MIT
 import { Link } from 'react-router';
 import { DocumentPage } from '~/components/DocumentPage';
-import { checkDocument } from '~/lib/docs/document';
+import { checkWireTraceDocuments } from '~/lib/docs/wiretrace-documents.server';
 import { pageMeta } from '~/lib/page-meta';
 import { PROSE_LINK } from '~/lib/prose-link';
 import { breadcrumbSchema } from '~/lib/structured-data';
 
-import guide from 'virtual:document/content/projects/wiretrace/docs/user-guide.html';
+import guide from 'virtual:document/wiretrace/user-guide.html';
 import { meta as wtMeta } from '../../content/projects/wiretrace/meta';
 import { docs } from '../../content/projects/wiretrace/content';
 
@@ -14,15 +14,15 @@ import { docs } from '../../content/projects/wiretrace/content';
  * WireTrace's user guide: the page.
  *
  * The guide WireTrace shows on F1, in its edition for the web (every
- * system's folders and keys), read from WireTrace's own file by the
- * documents plugin. The build refuses a guide of another version than the
- * one the site describes.
+ * system's folders and keys), the file published with the release the
+ * site describes, read by the documents plugin. The build refuses a guide
+ * of another version than the one the site describes.
  */
 
 const PATH = `${docs.guide.path}/`;
 
-export function loader() {
-  checkDocument(guide.document, docs.guide.file, wtMeta.version);
+export async function loader() {
+  await checkWireTraceDocuments();
   return null;
 }
 

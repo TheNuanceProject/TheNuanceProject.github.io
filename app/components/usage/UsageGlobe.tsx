@@ -4,14 +4,13 @@ import { geoDistance, geoGraticule10, geoOrthographic, geoPath } from 'd3-geo';
 import { Globe, Minus, Plus } from 'lucide-react';
 
 import { Icon } from '~/components/icons/Icon';
-import { MAP_PERIOD_DAYS, type UsagePlace, dayDate } from '~/lib/build-data/usage-summary';
+import { type UsagePlace, dayDate } from '~/lib/build-data/usage-summary';
 import { formatIsoDate } from '~/lib/content/dates';
 import { MEASURES, TYPE } from '~/lib/design-tokens';
 import { MARKER_GAP, type Marker, clusterMarkers, markerRadius } from '~/lib/usage/clusters';
 import {
   type Frame,
   type View,
-  EARTH_RADIUS_KM,
   ZOOM_MIN,
   between,
   clampLatitude,
@@ -20,7 +19,6 @@ import {
   keepUnder,
   levelFor,
   parseCubicBezier,
-  pixelsPerKm,
   pointAt,
   project,
   scaleBar,
@@ -30,7 +28,7 @@ import {
   zoomForSeparation,
 } from '~/lib/usage/globe-view';
 import { type Box, LabelRoom, besideMarker } from '~/lib/usage/labels';
-import { type CountKind, type PlaceTitle, areaPolygon, countOf, lastSeen } from '~/lib/usage/places';
+import type { PlaceTitle } from '~/lib/usage/places';
 import { type Town, type WorldLevel, loadLevel, loadTowns } from '~/lib/usage/world';
 
 /** What the page can ask of the globe. */
@@ -45,8 +43,9 @@ interface UsageGlobeProps {
   readonly places: readonly UsagePlace[];
   /** The name of each place, in the order of `places`. */
   readonly titles: readonly PlaceTitle[];
-  /** What the markers count. */
-  readonly kind: CountKind;
+  /** The period the places are counted in, as the page names it, such
+   *  as "the last 30 days" or "all time". */
+  readonly period: string;
   /** The summary's day, the UTC day it was made. */
   readonly day: number;
   readonly ref?: Ref<GlobeHandle>;
@@ -61,22 +60,16 @@ const BORDER_WIDTH_FAR = 0.6;
 const GRATICULE_UNTIL = 2.5;
 const SPHERE_EDGE_UNTIL = 3;
 const SPHERE_EDGE_ALPHA = 0.5;
-const AREA_FILL_ALPHA = 0.08;
-const AREA_LINE_WIDTH = 1.5;
-const AREA_DASH = [4, 3];
-const AREA_PIN_DASH = [3, 2];
 const GROUP_RING_GAP = 3;
 const GROUP_RING_ALPHA = 0.4;
 /** A marker pointed at grows by this many pixels. */
 const HOT_GROWTH = 2;
 const TOWN_DOT_RADIUS = 2.5;
 /** The width of the paper-coloured line round a label's letters, which
- *  keeps it readable over land, borders and the marks of an area. */
+ *  keeps it readable over land and borders. */
 const LABEL_HALO = 3;
 /** Between a marker or a town's dot and its label, in pixels. */
 const LABEL_GAP = 6;
-/** The length of a degree of latitude, in kilometres. */
-const KM_PER_DEGREE = (Math.PI * EARTH_RADIUS_KM) / 180;
 /** A label of a place or a town takes this much height. */
 const LABEL_HEIGHT = TYPE.ui.lineHeight;
 /** From these zooms the places are named, and the towns around them. */
@@ -133,7 +126,6 @@ const WHEEL_EASING = 0.3;
 const WHEEL_SETTLED = 0.002;
 
 const number = new Intl.NumberFormat('en-US');
-const period = `${MAP_PERIOD_DAYS} days`;
 
 function token(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
@@ -158,10 +150,9 @@ interface Shown extends Marker {
 
 /** The figures card, where it is anchored, and what it holds. */
 interface Card {
-  /** The figures and the count it was made for: a card made for others
-   *  is no longer shown. */
+  /** The places it was made for: a card made for others is no longer
+   *  shown. */
   readonly source: readonly UsagePlace[];
-  readonly kind: CountKind;
   readonly x: number;
   readonly y: number;
   readonly radius: number;
@@ -182,7 +173,7 @@ interface Card {
  * part it. Nothing is drawn while nothing changes, and nothing is loaded
  * from anywhere else.
  */
-export function UsageGlobe({ places, titles, kind, day, ref }: UsageGlobeProps) {
+export function UsageGlobe({ places, titles, period, day, ref }: UsageGlobeProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -191,7 +182,7 @@ export function UsageGlobe({ places, titles, kind, day, ref }: UsageGlobeProps) 
   const [failed, setFailed] = useState(false);
   /** What the drawing loop reads: kept outside React so a frame never
    *  waits for a render. */
-  const live = useRef({ places, titles, kind, highlight: null as number | null, hot: null as string | null });
+  const live = useRef({ places, titles, highlight: null as number | null, hot: null as string | null });
   const api = useRef<GlobeHandle | null>(null);
   const zoomButtons = useRef<{ zoomIn(): void; zoomOut(): void; whole(): void; redraw(): void } | null>(null);
 
@@ -244,15 +235,14 @@ export function UsageGlobe({ places, titles, kind, day, ref }: UsageGlobeProps) 
     };
 
     const usedCountries = () =>
-      new Set(state.places.filter((place) => countOf(place, state.kind) > 0).map((place) => place.country));
+      new Set(state.places.map((place) => place.country));
 
     /** The markers of the places on the visible half, for the current view. */
     const layout = (): Shown[] => {
       const centre: [number, number] = [view.lon, view.lat];
       const seen: { index: number; x: number; y: number; count: number }[] = [];
       state.places.forEach((place, index) => {
-        const count = countOf(place, state.kind);
-        if (count === 0) return;
+        const count = place.installations;
         if (geoDistance(centre, [place.lon, place.lat]) > Math.PI / 2 - HORIZON_MARGIN) return;
         const point = projection([place.lon, place.lat]);
         if (!point) return;
@@ -356,26 +346,6 @@ export function UsageGlobe({ places, titles, kind, day, ref }: UsageGlobeProps) 
         ]
       );
 
-      // An area's square, drawn true to size once it is larger than its marker.
-      const perKm = pixelsPerKm(view, frame);
-      for (const marker of shown) {
-        const [only] = marker.places;
-        const place = marker.places.length === 1 && only !== undefined ? state.places[only] : undefined;
-        if (!place || place.kind !== 'area') continue;
-        if (KM_PER_DEGREE * perKm < 2 * (marker.radius + LABEL_GAP)) continue;
-        context.beginPath();
-        path(areaPolygon(place));
-        context.fillStyle = style.mark;
-        context.globalAlpha = AREA_FILL_ALPHA;
-        context.fill();
-        context.globalAlpha = 1;
-        context.setLineDash(AREA_DASH);
-        context.strokeStyle = style.mark;
-        context.lineWidth = AREA_LINE_WIDTH;
-        context.stroke();
-        context.setLineDash([]);
-      }
-
       // Names: the places first, then the towns around them.
       const labels: { text: string; box: Box; font: string; colour: string }[] = [];
       const placeFont = `${style.medium} ${TYPE.ui.size}px ${style.sans}`;
@@ -435,8 +405,6 @@ export function UsageGlobe({ places, titles, kind, day, ref }: UsageGlobeProps) 
       context.font = `${style.medium} ${TYPE['mono-sm'].size}px ${style.mono}`;
       for (const marker of shown) {
         const group = marker.places.length > 1;
-        const [only] = marker.places;
-        const area = !group && only !== undefined && state.places[only]?.kind === 'area';
         const hot =
           keyOf(marker) === state.hot || (state.highlight !== null && marker.places.includes(state.highlight));
         const radius = marker.radius + (hot ? HOT_GROWTH : 0);
@@ -447,18 +415,8 @@ export function UsageGlobe({ places, titles, kind, day, ref }: UsageGlobeProps) 
         context.fill();
         context.beginPath();
         context.arc(marker.x, marker.y, body, 0, 2 * Math.PI);
-        if (area) {
-          context.fillStyle = style.paper;
-          context.fill();
-          context.setLineDash(AREA_PIN_DASH);
-          context.strokeStyle = style.mark;
-          context.lineWidth = MEASURES['border.mark'];
-          context.stroke();
-          context.setLineDash([]);
-        } else {
-          context.fillStyle = style.mark;
-          context.fill();
-        }
+        context.fillStyle = style.mark;
+        context.fill();
         if (group) {
           context.beginPath();
           context.arc(marker.x, marker.y, radius + GROUP_RING_GAP, 0, 2 * Math.PI);
@@ -468,7 +426,7 @@ export function UsageGlobe({ places, titles, kind, day, ref }: UsageGlobeProps) 
           context.stroke();
           context.globalAlpha = 1;
         }
-        context.fillStyle = area ? style.mark : style.paper;
+        context.fillStyle = style.paper;
         context.fillText(number.format(marker.count), marker.x, marker.y);
       }
 
@@ -499,7 +457,7 @@ export function UsageGlobe({ places, titles, kind, day, ref }: UsageGlobeProps) 
 
     function showCard(marker: Shown) {
       state.hot = keyOf(marker);
-      setCard({ source: state.places, kind: state.kind, x: marker.x, y: marker.y, radius: marker.radius, places: marker.places });
+      setCard({ source: state.places, x: marker.x, y: marker.y, radius: marker.radius, places: marker.places });
       request();
     }
 
@@ -560,7 +518,7 @@ export function UsageGlobe({ places, titles, kind, day, ref }: UsageGlobeProps) 
     const apartAt = (a: UsagePlace, b: UsagePlace) =>
       zoomForSeparation(
         geoDistance([a.lon, a.lat], [b.lon, b.lat]),
-        markerRadius(countOf(a, state.kind), 1) + markerRadius(countOf(b, state.kind), 1) + MARKER_GAP + PART_ROOM,
+        markerRadius(a.installations, 1) + markerRadius(b.installations, 1) + MARKER_GAP + PART_ROOM,
         frame
       );
 
@@ -571,7 +529,7 @@ export function UsageGlobe({ places, titles, kind, day, ref }: UsageGlobeProps) 
       if (!place) return;
       let zoom = Math.max(view.zoom, PLACE_ZOOM);
       for (const other of state.places) {
-        if (other !== place && countOf(other, state.kind) > 0) zoom = Math.max(zoom, apartAt(place, other));
+        if (other !== place) zoom = Math.max(zoom, apartAt(place, other));
       }
       moveTo({ lon: place.lon, lat: place.lat, zoom: clampZoom(zoom) }, flight, () => {
         const marker = shown.find((m) => m.places.includes(index));
@@ -785,7 +743,7 @@ export function UsageGlobe({ places, titles, kind, day, ref }: UsageGlobeProps) 
     };
 
     // Start turned to the places, at the whole globe.
-    const counted = state.places.filter((place) => countOf(place, 'installations') > 0);
+    const counted = state.places;
     if (counted.length > 0) {
       const lons = counted.map((place) => place.lon * (Math.PI / 180));
       const lon = (Math.atan2(
@@ -869,9 +827,8 @@ export function UsageGlobe({ places, titles, kind, day, ref }: UsageGlobeProps) 
   useEffect(() => {
     live.current.places = places;
     live.current.titles = titles;
-    live.current.kind = kind;
     zoomButtons.current?.redraw();
-  }, [places, titles, kind]);
+  }, [places, titles]);
 
   // The card sits beside its marker: to the right, else to the left, else
   // above or below, always inside the frame and clear of the buttons.
@@ -908,7 +865,7 @@ export function UsageGlobe({ places, titles, kind, day, ref }: UsageGlobeProps) 
         ref={canvasRef}
         tabIndex={0}
         role="img"
-        aria-label={`A globe of the places WireTrace ${kind === 'installations' ? 'installations were active in' : '1.x checked for updates from'} in the last ${period}, with their numbers. The same places are listed beside it.`}
+        aria-label={`A globe of the places WireTrace installations checked from in ${period}, with their numbers. The same places are listed beside it.`}
         aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + - 0 Escape"
         className="absolute inset-0 block h-full w-full cursor-grab rounded-md focus-visible:-outline-offset-4 active:cursor-grabbing"
       />
@@ -955,7 +912,7 @@ export function UsageGlobe({ places, titles, kind, day, ref }: UsageGlobeProps) 
           The outlines of the countries could not be loaded. The places are listed beside the globe.
         </p>
       )}
-      {card && card.source === places && card.kind === kind && <FiguresCard key={card.places.join(',')} cardRef={cardRef} card={card} places={places} titles={titles} kind={kind} day={day} />}
+      {card && card.source === places && <FiguresCard key={card.places.join(',')} cardRef={cardRef} card={card} places={places} titles={titles} period={period} day={day} />}
     </div>
   );
 }
@@ -965,18 +922,17 @@ interface FiguresCardProps {
   readonly card: Card;
   readonly places: readonly UsagePlace[];
   readonly titles: readonly PlaceTitle[];
-  readonly kind: CountKind;
+  readonly period: string;
   readonly day: number;
 }
 
 /** The figures of a marker: one place's in rows, or a group's places in a
  *  short table with their total. */
-function FiguresCard({ cardRef, card, places, titles, kind, day }: FiguresCardProps) {
+function FiguresCard({ cardRef, card, places, titles, period, day }: FiguresCardProps) {
   const members = card.places
     .map((index) => ({ place: places[index], title: titles[index] }))
     .filter((m): m is { place: UsagePlace; title: PlaceTitle } => m.place !== undefined && m.title !== undefined);
   const [only] = members;
-  const counted = kind === 'installations' ? 'Installations' : '1.x checks';
   return (
     <div
       ref={cardRef}
@@ -989,26 +945,21 @@ function FiguresCard({ cardRef, card, places, titles, kind, day }: FiguresCardPr
             <p className="font-sans text-ui-lg font-medium text-text">{only.title.name}</p>
             <p className="font-sans text-caption text-text-tertiary">
               {only.title.country ? `${only.title.country} · ` : ''}
-              {only.place.kind === 'area' ? 'Area, about 100 km across' : 'City, placed to about 11 km'}
+              City, placed to about 11 km
             </p>
           </div>
           <dl className="m-0 grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-2 border-t border-divider pt-3">
             <dt className="font-sans text-caption text-text-secondary">Installations, {period}</dt>
             <dd className="m-0 text-right font-mono text-mono text-text tabular-nums">
-              {only.place.installations ? number.format(only.place.installations.count) : '0'}
+              {number.format(only.place.installations)}
             </dd>
-            <dt className="font-sans text-caption text-text-secondary">1.x checks, {period}</dt>
-            <dd className="m-0 text-right font-mono text-mono text-text tabular-nums">
-              {only.place.legacy ? number.format(only.place.legacy.count) : '0'}
-            </dd>
-            <dt className="font-sans text-caption text-text-secondary">Last check</dt>
-            <dd className="m-0 text-right font-sans text-ui text-text">{onDay(lastSeen(only.place), day)}</dd>
+            {only.place.lastSeen !== null && (
+              <>
+                <dt className="font-sans text-caption text-text-secondary">Last check</dt>
+                <dd className="m-0 text-right font-sans text-ui text-text">{onDay(only.place.lastSeen, day)}</dd>
+              </>
+            )}
           </dl>
-          {only.place.kind === 'area' && (
-            <p className="font-sans text-caption text-text-tertiary">
-              Checked before places were named by city. Shown as an area until Dec 17, 2026.
-            </p>
-          )}
         </>
       ) : (
         <>
@@ -1022,20 +973,20 @@ function FiguresCard({ cardRef, card, places, titles, kind, day }: FiguresCardPr
             <thead>
               <tr>
                 <th scope="col" className="pt-3 pb-1 text-left font-sans text-caption font-regular text-text-tertiary">Place</th>
-                <th scope="col" className="pt-3 pb-1 text-right font-sans text-caption font-regular text-text-tertiary">{counted}</th>
+                <th scope="col" className="pt-3 pb-1 text-right font-sans text-caption font-regular text-text-tertiary">Installations</th>
               </tr>
             </thead>
             <tbody>
               {members.map(({ place, title }, i) => (
                 <tr key={card.places[i]} className="border-b border-divider">
                   <td className="py-1 pr-3 font-sans text-ui text-text">{title.name}</td>
-                  <td className="py-1 text-right font-mono text-mono text-text tabular-nums">{number.format(countOf(place, kind))}</td>
+                  <td className="py-1 text-right font-mono text-mono text-text tabular-nums">{number.format(place.installations)}</td>
                 </tr>
               ))}
               <tr>
                 <td className="pt-1 font-sans text-ui font-medium text-text">Total</td>
                 <td className="pt-1 text-right font-mono text-mono font-medium text-text tabular-nums">
-                  {number.format(members.reduce((total, m) => total + countOf(m.place, kind), 0))}
+                  {number.format(members.reduce((total, m) => total + m.place.installations, 0))}
                 </td>
               </tr>
             </tbody>

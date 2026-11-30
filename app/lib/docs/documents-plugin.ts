@@ -1,62 +1,54 @@
 // SPDX-License-Identifier: MIT
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
-import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
+import { join, sep } from 'node:path';
 import type { Plugin } from 'vite';
 
-import { DocumentError, readChecksums, readDocument } from './reader.server.ts';
+import { BuildDataError } from '../build-data/fetch-json.server.ts';
+import { type ReleasedProject, releaseText } from '../build-data/release-files.server.ts';
+import { DocumentError, readDocument } from './reader.server.ts';
 
 /**
  * The Vite plugin that turns a product's document (see `document.ts`)
  * into a module a page imports:
  *
- *   import guide from 'virtual:document/content/projects/wiretrace/docs/user-guide.html';
+ *   import guide from 'virtual:document/wiretrace/user-guide.html';
  *   guide.document   // the tree the reader read
  *   guide.pictures   // the address of each picture, by the tree's index
  *
- * At build, and in the development server, the plugin:
- *   1. refuses a file that differs from its line in the `SHA256SUMS` beside
- *      it, which is the product's own list of the files it made, so a
- *      document is never edited here by hand;
+ * The id names the project, by its slug, and the document's file. At
+ * build, and in the development server, the plugin:
+ *   1. takes the file from the release of that project the site
+ *      describes, refused unless its bytes are the ones the release's
+ *      `SHA256SUMS` lists (`release-files.server.ts`), so a document is
+ *      always the product's own, never one edited here;
  *   2. reads it with the reader, which refuses anything not allowed;
  *   3. writes each picture once, as `<sha256>.png`, to `documents/` in
  *      Vite's cache folder, and imports it from there, so Vite serves and
  *      publishes it as any other picture of the site (a file with a hashed
  *      name, cached for good), and a page carries no picture inline.
- *
- * Documents are read only from the site's `content/` folder.
  */
 
 const PREFIX = 'virtual:document/';
-// The resolved id is the file's path with ".js" after it: the module made
-// of the file. An id ending in ".html" would be taken by Vite's own HTML
+// The resolved id is the document's id with ".js" after it: the module
+// made of the document. An id ending in ".html" would be taken by Vite's own HTML
 // plugin, which takes every id that does.
 const RESOLVED = `\0${PREFIX}`;
 const MODULE = '.js';
-const CHECKSUMS = 'SHA256SUMS';
+/** `<project slug>/<file>.html` */
+const DOCUMENT_ID = /^([a-z0-9-]+)\/([a-z0-9-]+\.html)$/;
+/** The largest document a release holds is its user guide, with its
+ *  pictures inline: about 3 MB. */
+const DOCUMENT_MAX_BYTES = 16 * 1024 * 1024;
 
-/** The module of the document at `file`, its pictures written under `cacheDir`. */
-export async function documentModule(file: string, cacheDir: string): Promise<string> {
-  const bytes = await readFile(file);
-  let sums: Map<string, string>;
-  try {
-    sums = readChecksums(await readFile(join(dirname(file), CHECKSUMS), 'utf8'));
-  } catch (error) {
-    if (error instanceof DocumentError) throw error;
-    throw new DocumentError(`${file}: no ${CHECKSUMS} beside it, the list of the files the product made`);
-  }
-  const listed = sums.get(basename(file));
-  if (listed === undefined) throw new DocumentError(`${file}: not listed in the ${CHECKSUMS} beside it`);
-  const actual = createHash('sha256').update(bytes).digest('hex');
-  if (actual !== listed) {
-    throw new DocumentError(`${file}: differs from its line in ${CHECKSUMS}; it is the product's file and is not edited by hand`);
-  }
-
+/** The module of the document `text`, named `label` in a refusal, its
+ *  pictures written under `cacheDir`. */
+export async function documentModule(text: string, label: string, cacheDir: string): Promise<string> {
   let read: ReturnType<typeof readDocument>;
   try {
-    read = readDocument(bytes.toString('utf8'));
+    read = readDocument(text);
   } catch (error) {
-    if (error instanceof DocumentError) throw new DocumentError(`${file}: ${error.message}`);
+    if (error instanceof DocumentError) throw new DocumentError(`${label}: ${error.message}`);
     throw error;
   }
 
@@ -82,14 +74,13 @@ export async function documentModule(file: string, cacheDir: string): Promise<st
   ].join('\n');
 }
 
-export function documents(): Plugin {
-  let root = '';
+/** The plugin, given the projects whose documents pages import, by slug. */
+export function documents(projects: Readonly<Record<string, ReleasedProject>>): Plugin {
   let cacheDir = '';
   return {
     name: 'nuance:documents',
     enforce: 'pre',
     configResolved(config) {
-      root = config.root;
       cacheDir = join(config.cacheDir, 'documents');
     },
     resolveId(id) {
@@ -97,17 +88,17 @@ export function documents(): Plugin {
     },
     async load(id) {
       if (!id.startsWith(RESOLVED) || !id.endsWith(MODULE)) return null;
-      const file = resolve(root, id.slice(RESOLVED.length, -MODULE.length));
-      const fromContent = relative(join(root, 'content'), file);
-      if (fromContent === '' || fromContent.startsWith('..') || isAbsolute(fromContent)) {
-        this.error(`${id}: a document is read only from the site's content/ folder`);
+      const match = DOCUMENT_ID.exec(id.slice(RESOLVED.length, -MODULE.length));
+      const project = match ? projects[match[1] as string] : undefined;
+      if (!match || !project) {
+        this.error(`${id}: not a document of a project the site lists, as virtual:document/<project>/<file>.html`);
       }
-      this.addWatchFile(file);
-      this.addWatchFile(join(dirname(file), CHECKSUMS));
+      const name = match[2] as string;
       try {
-        return await documentModule(file, cacheDir);
+        const text = await releaseText(project, name, DOCUMENT_MAX_BYTES);
+        return await documentModule(text, `${name} of version ${project.version}`, cacheDir);
       } catch (error) {
-        if (error instanceof DocumentError) this.error(error.message);
+        if (error instanceof DocumentError || error instanceof BuildDataError) this.error(error.message);
         throw error;
       }
     },

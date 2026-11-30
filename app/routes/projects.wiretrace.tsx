@@ -339,8 +339,8 @@ export default function ProjectWireTrace({ loaderData }: Route.ComponentProps) {
       <Section label="Privacy" divided>
         <Prose>
           <p>
-            What your devices send stays on your computer. {wt.title} checks for a new version when
-            it starts and every 12 hours, and you can turn the check off. Usage statistics are off
+            What your devices send stays on your computer. {wt.title} checks for new versions
+            automatically only if you turn this on. Usage statistics are off
             unless you switch them on; they never include anything a device sent, and switching
             them off deletes them. Everything {wt.title} sends is set out on the{' '}
             <Link to="/privacy/" className={PROSE_LINK}>privacy page</Link>, and the totals are on{' '}

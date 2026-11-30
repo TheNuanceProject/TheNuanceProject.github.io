@@ -30,9 +30,9 @@ export const meta: ProjectMeta = {
   title: 'WireTrace',
   description: 'A serial data monitor for hardware and embedded engineers.',
   published: '2026-04-15',
-  updated: '2026-11-22',
+  updated: '2026-11-30',
 
-  version: '2.2.0',
+  version: '2.3.0',
   license: 'GPL-3.0-or-later',
   status: 'Active',
   platforms: ['Windows', 'Linux'],

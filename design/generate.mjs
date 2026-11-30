@@ -278,6 +278,8 @@ function contrastRules(c) {
   const rules = [];
   const add = (fg, bgs, need, why) => bgs.forEach((bg) => rules.push({ fg, bg, need, why }));
   for (const role of ['text', 'text-secondary', 'text-tertiary', 'accent-strong']) add(role, plain, TEXT, 'text');
+  // In WireTrace's console and panels, and as level names in its
+  // documents on the website (DOCUMENT_LEVELS).
   for (const role of ['error', 'warning', 'info', 'command', 'success'].map((r) => `wiretrace.${r}`)) add(role, plain, TEXT, 'severity text');
   add('edge', plain, NON_TEXT, 'a control boundary (1.4.11)');
   add('accent-strong', plain, NON_TEXT, 'the focus ring');
@@ -379,8 +381,21 @@ function cssFamily(families) {
   return families.map((f) => (/^[a-z-]+$/.test(f) ? f : `'${f}'`)).join(', ');
 }
 
+/** WireTrace's severity colours the website uses, for the level names in
+ *  WireTrace's documents only, by level. Each is checked as severity text
+ *  on paper and surface (`contrastRules`). A debug name is drawn in
+ *  `text-secondary` and a data name in `text`, as WireTrace draws them. */
+const DOCUMENT_LEVELS = {
+  error: 'color.wiretrace.error',
+  warning: 'color.wiretrace.warning',
+  info: 'color.wiretrace.info',
+  command: 'color.wiretrace.command',
+};
+
 /** CSS custom property name of a colour token, as the website uses it. */
 function cssColourName(path) {
+  const level = Object.entries(DOCUMENT_LEVELS).find(([, token]) => token === path);
+  if (level) return `--color-level-${level[0]}`;
   return `--color-${path.replace(/^color\./, '').replace(/^site\./, '').replaceAll('.', '-')}`;
 }
 
@@ -395,7 +410,8 @@ function websiteCss({ themes, sourcesSha256 }) {
   const get = (path) => v.get(path);
   const lines = [];
   const colourLines = (theme) => [...themes[theme].values]
-    .filter(([path]) => path.startsWith('color.') && !path.startsWith('color.wiretrace.'))
+    .filter(([path]) => path.startsWith('color.')
+      && (!path.startsWith('color.wiretrace.') || Object.values(DOCUMENT_LEVELS).includes(path)))
     .map(([path, value]) => `  ${cssColourName(path)}: ${cssColour(value)};`);
 
   lines.push('/* SPDX-License-Identifier: MIT */');

@@ -55,7 +55,14 @@ export const STATIC_PAGES = [
     title: 'Where WireTrace is used',
     sitemap: { priority: '0.6', changefreq: 'daily' },
     search: true,
-    llms: 'WireTrace usage: active installations by country and area, from the update checks.',
+    llms: 'WireTrace usage: installations by country and city, version and system, counted once each, from the update checks.',
+  },
+  {
+    path: '/projects/wiretrace/feedback',
+    title: 'WireTrace feedback',
+    sitemap: { priority: '0.4', changefreq: 'yearly' },
+    search: true,
+    llms: 'WireTrace feedback: report a problem, suggest an idea, or write an email.',
   },
   {
     path: '/writing',

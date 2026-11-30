@@ -3,7 +3,7 @@ import { type ReactNode } from 'react';
 import { Container } from '~/components/Container';
 import { Prose } from '~/components/Prose';
 import { Breadcrumbs } from '~/components/Breadcrumbs';
-import { type MachineReport, type Measurement, type MeasurementKey, loadKey } from '~/lib/build-data/benchmarks';
+import { type MachineReport, type Measurement, type MeasurementKey, loadKey, whyNotMeasured } from '~/lib/build-data/benchmarks';
 import { shownMeasurement, shownOf } from '~/lib/benchmarks-shown';
 import { PROSE_LINK } from '~/lib/prose-link';
 import { getReleaseBenchmarks } from '~/lib/build-data/data.server';
@@ -71,9 +71,20 @@ function Card({ title, note, children }: { title: string; note: string; children
 
 /** A measurement in a cell: its median, and the lowest and highest
  *  under it when the runs differed as written. */
-function Value({ keyName, value }: { keyName: MeasurementKey; value: Measurement | undefined }) {
+/** A reason as the tool writes it, as a sentence: capital first, full stop last. */
+function sentence(text: string): string {
+  const trimmed = text.trim();
+  return `${trimmed.charAt(0).toUpperCase()}${trimmed.slice(1)}${/[.!?]$/.test(trimmed) ? '' : '.'}`;
+}
+
+function Value({ keyName, value, why }: { keyName: MeasurementKey; value: Measurement | undefined; why: string | null }) {
   if (value === undefined) {
-    return <span className="font-sans text-caption text-text-tertiary whitespace-nowrap">Not measured</span>;
+    return (
+      <span className="flex flex-col items-end gap-0.5 text-right">
+        <span className="font-sans text-caption text-text-tertiary whitespace-nowrap">Not measured</span>
+        {why !== null && <span className="max-w-48 font-sans text-caption text-text-tertiary">{sentence(why)}</span>}
+      </span>
+    );
   }
   const { median, range } = shownMeasurement(keyName, value);
   return (
@@ -121,7 +132,7 @@ function MeasurementList({ columns, machines }: { columns: readonly Column[]; ma
                 <dt className="font-sans text-caption text-text-tertiary">{column.heading}</dt>
                 <dd className="m-0 ml-auto">
                   <span className="flex flex-col items-end gap-2">
-                    <Value keyName={column.key} value={report.measurements[column.key]} />
+                    <Value keyName={column.key} value={report.measurements[column.key]} why={whyNotMeasured(report, column.key)} />
                     <Under keyName={column.under} report={report} />
                   </span>
                 </dd>
@@ -159,7 +170,7 @@ function MeasurementTable({ caption, columns, machines }: { caption: string; col
                 {columns.map((column) => (
                   <td key={column.key} className="py-3 pl-6 text-right">
                     <span className="flex flex-col items-end gap-2">
-                      <Value keyName={column.key} value={report.measurements[column.key]} />
+                      <Value keyName={column.key} value={report.measurements[column.key]} why={whyNotMeasured(report, column.key)} />
                       <Under keyName={column.under} report={report} />
                     </span>
                   </td>
