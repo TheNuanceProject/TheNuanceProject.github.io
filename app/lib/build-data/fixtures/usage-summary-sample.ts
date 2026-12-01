@@ -25,5 +25,9 @@ export function usageSample(shift = 0): Record<string, unknown> {
       if (place.lastSeen !== null) place.lastSeen += days;
     }
   }
+  copy.downloads.daily.start += days;
+  for (const release of copy.downloads.releases) release.published += days;
+  copy.checks.start += days;
+  for (const country of copy.checks.countries) country.firstDay += days;
   return copy as unknown as Record<string, unknown>;
 }

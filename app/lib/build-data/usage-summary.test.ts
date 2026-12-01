@@ -24,7 +24,21 @@ function sampleObject() {
       olderChecks: number | null;
     }>;
     trend: { start: number; counts: number[] };
-    downloads: { total: number; packages: { format: string; count: number }[] };
+    downloads: {
+      total: number;
+      packages: { format: string; count: number }[];
+      daily: { start: number; totals: (number | null)[] };
+      releases: { version: string; published: number; packages: { format: string; count: number }[] }[];
+    };
+    checks: {
+      start: number;
+      versions: string[];
+      counts: number[][];
+      earlier: number[];
+      countries: { code: string; count: number; firstDay: number }[];
+      withoutCountry: number;
+      systems: { name: string; count: number }[];
+    };
   };
 }
 
@@ -56,7 +70,7 @@ describe('readUsageSummary', () => {
   });
 
   it.each([
-    ['another form', (s: Sample) => { s.form = 1; }, 'not of form 2'],
+    ['another form', (s: Sample) => { s.form = 2; }, 'not of form 3'],
     ['a field it does not know', (s: Sample) => { (s as Record<string, unknown>).extra = 1; }, 'exactly the fields'],
     ['a day that is not the day of madeAt', (s: Sample) => { s.day += 1; }, 'day is not the UTC day of madeAt'],
     ['a longer period with fewer installations', (s: Sample) => {
@@ -79,6 +93,21 @@ describe('readUsageSummary', () => {
       s.trend.counts[s.trend.counts.length - 1] = 0;
     }, "the trend's last day has fewer installations than today"],
     ['downloads that do not add up', (s: Sample) => { s.downloads.total += 1; }, 'do not add up to downloads.total'],
+    ['releases that do not add up', (s: Sample) => { first(first(s.downloads.releases).packages).count += 1; }, "the releases' downloads do not add up"],
+    ['a release given twice', (s: Sample) => { s.downloads.releases.push(structuredClone(first(s.downloads.releases))); }, 'a release is given twice'],
+    ['daily downloads that do not end at the total', (s: Sample) => {
+      s.downloads.daily.totals[s.downloads.daily.totals.length - 1] = 0;
+    }, 'the daily downloads do not run'],
+    ['daily downloads that stop before the day', (s: Sample) => { s.downloads.daily.totals.pop(); }, 'the daily downloads do not run'],
+    ['daily checks that stop before the day', (s: Sample) => { s.checks.counts.pop(); s.checks.earlier.pop(); }, 'the daily checks do not run'],
+    ['more versions than are named', (s: Sample) => { s.checks.versions.push('9.9.9'); }, 'is not a list of at most 4'],
+    ['a version that is not one', (s: Sample) => { s.checks.versions[0] = 'other'; }, 'is not a version'],
+    ['check countries that do not add up', (s: Sample) => { s.checks.withoutCountry += 1; }, 'do not add up to the daily checks'],
+    ['check systems that do not add up', (s: Sample) => { first(s.checks.systems).count += 1; }, 'do not add up to the daily checks'],
+    ['a country first seen before the daily checks', (s: Sample) => { first(s.checks.countries).firstDay = s.checks.start - 1; }, "a country's first day is not within"],
+    ["daily checks that disagree with a period's older checks", (s: Sample) => {
+      s.checks.earlier.push((s.checks.earlier.pop() ?? 0) + 1); s.checks.withoutCountry += 1; first(s.checks.systems).count += 1;
+    }, 'the daily checks of today do not add up to its older checks'],
     ['a name with a control character', (s: Sample) => {
       const named = s.periods.month.places.find((place) => place.name !== null);
       if (named) named.name = 'Kan\u0007nur';
@@ -99,8 +128,8 @@ describe('readUsageSummary', () => {
 });
 
 describe('countryCodes', () => {
-  it('names every country of every period, once, without the unknown one', () => {
-    expect(countryCodes(readUsageSummary(usageSample()))).toEqual(['DE', 'IN', 'US']);
+  it('names every country of every period and of the checks, once, without the unknown one', () => {
+    expect(countryCodes(readUsageSummary(usageSample()))).toEqual(['DE', 'IN', 'UA', 'US']);
   });
 });
 

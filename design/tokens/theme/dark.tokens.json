@@ -274,15 +274,15 @@
         }
       },
       "map-land-used": {
-        "$description": "Website: countries where WireTrace is used",
+        "$description": "Website: countries where WireTrace is used, filled in the accent, a large mark; the same countries are always listed beside the map",
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.278431,
-            0.270588,
-            0.243137
+            0.898039,
+            0.537255,
+            0.368627
           ],
-          "hex": "#47453e"
+          "hex": "#e5895e"
         }
       },
       "chart-area": {

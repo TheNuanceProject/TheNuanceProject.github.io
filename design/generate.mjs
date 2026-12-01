@@ -392,10 +392,18 @@ const DOCUMENT_LEVELS = {
   command: 'color.wiretrace.command',
 };
 
+/** WireTrace's plot traces (the Okabe-Ito order), which the website's
+ *  charts of several series use, as the design language's charts do
+ *  (section 13). Like WireTrace's, they are told apart by order and name,
+ *  each named beside its colour, so they are not held to 3:1. */
+const PLOT_TRACE = /^color\.wiretrace\.plot\.(\d)$/;
+
 /** CSS custom property name of a colour token, as the website uses it. */
 function cssColourName(path) {
   const level = Object.entries(DOCUMENT_LEVELS).find(([, token]) => token === path);
   if (level) return `--color-level-${level[0]}`;
+  const trace = PLOT_TRACE.exec(path);
+  if (trace) return `--color-plot-${trace[1]}`;
   return `--color-${path.replace(/^color\./, '').replace(/^site\./, '').replaceAll('.', '-')}`;
 }
 
@@ -411,7 +419,7 @@ function websiteCss({ themes, sourcesSha256 }) {
   const lines = [];
   const colourLines = (theme) => [...themes[theme].values]
     .filter(([path]) => path.startsWith('color.')
-      && (!path.startsWith('color.wiretrace.') || Object.values(DOCUMENT_LEVELS).includes(path)))
+      && (!path.startsWith('color.wiretrace.') || Object.values(DOCUMENT_LEVELS).includes(path) || PLOT_TRACE.test(path)))
     .map(([path, value]) => `  ${cssColourName(path)}: ${cssColour(value)};`);
 
   lines.push('/* SPDX-License-Identifier: MIT */');

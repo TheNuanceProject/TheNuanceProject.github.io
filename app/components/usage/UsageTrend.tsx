@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { useState, type PointerEvent } from 'react';
 
-import { dayDate } from '~/lib/build-data/usage-summary';
+import { dateOf as at, dayDate, longDate, monthStarts, niceScale, shortMonth as month } from '~/lib/usage/scale';
 
 interface UsageTrendProps {
   /** The day number of the first count. */
@@ -14,33 +14,9 @@ interface UsageTrendProps {
 
 /** Gridlines are drawn at about this many steps. */
 const STEPS = 2;
-const month = new Intl.DateTimeFormat('en-US', { month: 'short', timeZone: 'UTC' });
-/** "Wednesday, October 14, 2026", as dates are written across the site. */
-const longDate = new Intl.DateTimeFormat('en-US', {
-  weekday: 'long',
-  day: 'numeric',
-  month: 'long',
-  year: 'numeric',
-  timeZone: 'UTC',
-});
 const number = new Intl.NumberFormat('en-US');
-const MS_PER_DAY = 86_400_000;
 /** A month label this close to the right edge, in percent, is kept inside it. */
 const LABEL_EDGE = 6;
-
-/** A round top for the scale and its step: 1, 2 or 5 times a power of ten. */
-function niceScale(most: number): { top: number; step: number } {
-  if (most <= 0) return { top: STEPS, step: 1 };
-  const rough = most / STEPS;
-  const power = 10 ** Math.floor(Math.log10(rough));
-  const step = [1, 2, 5, 10].map((m) => m * power).find((s) => s >= rough) ?? 10 * power;
-  const whole = Math.max(1, Math.round(step));
-  return { top: Math.ceil(most / whole) * whole, step: whole };
-}
-
-function at(day: number): Date {
-  return new Date(day * MS_PER_DAY);
-}
 
 /**
  * UsageTrend: installations active each day, one bar a day, today's in
@@ -53,12 +29,12 @@ function at(day: number): Date {
 export function UsageTrend({ start, counts, labelledBy }: UsageTrendProps) {
   const [chosen, setChosen] = useState<number | null>(null);
   const last = counts.length - 1;
-  const { top, step } = niceScale(Math.max(...counts));
+  const { top, step } = niceScale(Math.max(...counts), STEPS);
   const ticks = Array.from({ length: Math.floor(top / step) + 1 }, (_, i) => i * step);
   const share = (n: number) => (n / top) * 100;
   const left = (i: number) => (i / counts.length) * 100;
   // The first day of each month in the range.
-  const months = counts.map((_, i) => i).filter((i) => at(start + i).getUTCDate() === 1);
+  const months = monthStarts(start, counts.length);
 
   const choose = (event: PointerEvent<HTMLDivElement>) => {
     const rect = event.currentTarget.getBoundingClientRect();

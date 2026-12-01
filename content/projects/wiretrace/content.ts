@@ -251,8 +251,12 @@ export const shortcuts: readonly ShortcutRow[] = [
 ];
 
 /** One line on each release, shown in the releases timeline beside the
- *  date GitHub gives. A release without one shows its date alone. */
+ *  date GitHub gives. The site is not built while a release lacks one
+ *  (`requireSummaries`). */
 export const releaseSummaries: Readonly<Record<string, string>> = {
+  '2.3.0':
+    'More line formats in the plot, including a decimal comma, messages from The Nuance Project, and feedback from the Help menu. Automatic update checks are off until you turn them on.',
+  '2.2.0': 'A tour of WireTrace, a return to the previous version, a diagnostic log, and benchmarks with every release.',
   '2.1.0':
     'Reconnect to the same board, the whole session in the plot, alerts, restart detection and the session report, line settings. Every new feature can be switched off.',
   '2.0.0':

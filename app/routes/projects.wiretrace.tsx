@@ -11,6 +11,7 @@ import { ReleaseCard } from '~/components/ReleaseCard';
 import { ReleasesTimeline } from '~/components/ReleasesTimeline';
 import { ThemedScreenshot } from '~/components/ThemedScreenshot';
 import { getProjectReleases } from '~/lib/build-data/data.server';
+import { requireSummaries } from '~/lib/build-data/releases';
 import { deriveDates } from '~/lib/content/dates';
 import { pageMeta } from '~/lib/page-meta';
 import { softwareApplicationSchema, breadcrumbSchema } from '~/lib/structured-data';
@@ -48,7 +49,9 @@ const wt = { ...wtMeta, ...deriveDates(wtMeta.published, wtMeta.updated) };
  */
 
 export async function loader() {
-  return { releases: await getProjectReleases(wt) };
+  const releases = await getProjectReleases(wt);
+  requireSummaries(releases, releaseSummaries);
+  return { releases };
 }
 
 export const meta = () =>

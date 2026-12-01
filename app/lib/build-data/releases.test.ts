@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 import { describe, expect, it } from 'vitest';
 
-import { ReleasesError, readReleases, releasesApi, repositoryOf } from './releases';
+import { ReleasesError, readReleases, releasesApi, repositoryOf, requireSummaries } from './releases';
 
 const REPO = 'https://github.com/TheNuanceProject/WireTrace';
 
@@ -55,4 +55,17 @@ describe('repositoryOf', () => {
       expect(() => repositoryOf(url)).toThrow(ReleasesError);
     },
   );
+});
+
+describe('requireSummaries', () => {
+  const release = (version: string) => ({ version, date: '2026-11-30', url: `https://github.com/o/r/releases/tag/v${version}` });
+
+  it('passes when every release has its line', () => {
+    expect(() => requireSummaries([release('2.3.0'), release('2.2.0')], { '2.3.0': 'A line.', '2.2.0': 'Another.' })).not.toThrow();
+  });
+
+  it('names every release without a line, or with an empty one', () => {
+    expect(() => requireSummaries([release('2.3.0'), release('2.2.0'), release('2.1.0')], { '2.1.0': 'A line.', '2.2.0': ' ' }))
+      .toThrow('no line for release 2.3.0, 2.2.0 in releaseSummaries');
+  });
 });

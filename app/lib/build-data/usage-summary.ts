@@ -19,10 +19,15 @@
  * `madeAt`, and includes it; All time counts each installation where and
  * on what it was first counted. Update checks from earlier versions,
  * which carry no number, are given on their own for each period.
+ *
+ * Beside the periods, the history: the package downloads of each day since
+ * daily counts began, and of each release; and the update checks with no
+ * number of each day since they were first kept, by version, with their
+ * countries and systems.
  */
 
 /** The form of summary this reader knows. */
-export const SUMMARY_FORM = 2;
+export const SUMMARY_FORM = 3;
 
 /** The periods of the summary, shortest first. */
 export const PERIOD_NAMES = ['today', 'week', 'month', 'halfYear', 'all'] as const;
@@ -91,6 +96,47 @@ export interface UsagePeriod {
 export const PACKAGE_FORMATS = ['exe', 'appimage', 'deb'] as const;
 export type PackageFormat = (typeof PACKAGE_FORMATS)[number];
 
+/** A count of downloads of one package. */
+export interface PackageCount {
+  readonly format: PackageFormat;
+  readonly count: number;
+}
+
+/** A published release and its downloads. */
+export interface UsageRelease {
+  /** `MAJOR.MINOR.PATCH`. */
+  readonly version: string;
+  /** The day GitHub published it. */
+  readonly published: number;
+  readonly packages: readonly PackageCount[];
+}
+
+/** A country update checks with no number came from. */
+export interface CheckCountry {
+  readonly code: string;
+  readonly count: number;
+  /** The first day a check came from it. */
+  readonly firstDay: number;
+}
+
+/** The update checks with no number, day by day. */
+export interface UsageChecks {
+  /** The first day of `counts` and `earlier`. */
+  readonly start: number;
+  /** The versions named, oldest first: at most `VERSIONS_NAMED`. */
+  readonly versions: readonly string[];
+  /** For each day from `start` to the summary's day, the checks of each
+   *  version named, in the order of `versions`. */
+  readonly counts: readonly (readonly number[])[];
+  /** For each day, the checks of every other version. */
+  readonly earlier: readonly number[];
+  /** Most checks first; countries with as many by code. */
+  readonly countries: readonly CheckCountry[];
+  readonly withoutCountry: number;
+  /** Most checks first. */
+  readonly systems: readonly { readonly name: string; readonly count: number }[];
+}
+
 export interface UsageSummary {
   /** When the update server made the summary: milliseconds since 1970. */
   readonly madeAt: number;
@@ -104,19 +150,34 @@ export interface UsageSummary {
   /** Downloads of WireTrace's packages, as GitHub counts them. */
   readonly downloads: {
     readonly total: number;
-    readonly packages: readonly { readonly format: PackageFormat; readonly count: number }[];
+    readonly packages: readonly PackageCount[];
+    /** The total of each day from `start` to the summary's day, the last
+     *  being `total`; null for a day GitHub's counts were not read. */
+    readonly daily: { readonly start: number; readonly totals: readonly (number | null)[] };
+    /** Latest first. */
+    readonly releases: readonly UsageRelease[];
   };
+  readonly checks: UsageChecks;
 }
 
 export class UsageSummaryError extends Error {
   override readonly name = 'UsageSummaryError';
 }
 
-const SUMMARY_FIELDS = ['form', 'madeAt', 'day', 'countingSince', 'periods', 'trend', 'downloads'];
+const SUMMARY_FIELDS = ['form', 'madeAt', 'day', 'countingSince', 'periods', 'trend', 'downloads', 'checks'];
 const PERIOD_FIELDS = [
   'days', 'installations', 'countries', 'withoutCountry', 'places', 'versions', 'systems', 'channels', 'olderChecks',
 ];
-const DOWNLOADS_FIELDS = ['total', 'packages'];
+const DOWNLOADS_FIELDS = ['total', 'packages', 'daily', 'releases'];
+const DAILY_FIELDS = ['start', 'totals'];
+const RELEASE_FIELDS = ['version', 'published', 'packages'];
+const CHECKS_FIELDS = ['start', 'versions', 'counts', 'earlier', 'countries', 'withoutCountry', 'systems'];
+const CHECK_COUNTRY_FIELDS = ['code', 'count', 'firstDay'];
+const TALLY_FIELDS = ['name', 'count'];
+/** The versions the daily checks name at most, as the update server
+ *  names them (`VERSIONS_NAMED`). */
+export const VERSIONS_NAMED = 4;
+const VERSION = /^\d{1,3}\.\d{1,3}\.\d{1,3}$/;
 const PACKAGE_FIELDS = ['format', 'count'];
 const SHARE_FIELDS = ['name', 'share'];
 const COUNTRY_FIELDS = ['code', 'installations', 'withoutPlace'];
@@ -143,6 +204,9 @@ export const LIMITS = {
   placeName: 100,
   count: 1_000_000_000,
   day: 1_000_000,
+  /** Days of history: far more than any record will hold. */
+  historyDays: 20_000,
+  releases: 1_000,
 } as const;
 
 const MS_PER_DAY = 86_400_000;
@@ -386,8 +450,115 @@ export function readUsageSummary(value: unknown): UsageSummary {
   if (packages.reduce((total, item) => total + item.count, 0) !== downloadsTotal) {
     throw new UsageSummaryError("the packages' downloads do not add up to downloads.total");
   }
+  const releases = list(downloadsPart.releases, LIMITS.releases, 'downloads.releases').map((item, i): UsageRelease => {
+    const release = object(item, RELEASE_FIELDS, `downloads.releases[${i}]`);
+    return {
+      version: versionOf(release.version, `downloads.releases[${i}].version`),
+      published: count(release.published, `downloads.releases[${i}].published`, day),
+      packages: packageCounts(release.packages, `downloads.releases[${i}].packages`),
+    };
+  });
+  if (new Set(releases.map((release) => release.version)).size !== releases.length) {
+    throw new UsageSummaryError('a release is given twice');
+  }
+  if (releases.reduce((total, release) => total + release.packages.reduce((sum, item) => sum + item.count, 0), 0) !== downloadsTotal) {
+    throw new UsageSummaryError("the releases' downloads do not add up to downloads.total");
+  }
+  const dailyPart = object(downloadsPart.daily, DAILY_FIELDS, 'downloads.daily');
+  const dailyStart = count(dailyPart.start, 'downloads.daily.start', day);
+  const dailyTotals = list(dailyPart.totals, LIMITS.historyDays, 'downloads.daily.totals').map((n, i) =>
+    n === null ? null : count(n, `downloads.daily.totals[${i}]`));
+  if (dailyTotals.length !== day - dailyStart + 1 || dailyTotals[dailyTotals.length - 1] !== downloadsTotal) {
+    throw new UsageSummaryError("the daily downloads do not run to the summary's day and its total");
+  }
 
-  return { madeAt, day, countingSince, periods, trend: { start, counts }, downloads: { total: downloadsTotal, packages } };
+  const checks = checksOf(summary.checks, day, periods);
+
+  return {
+    madeAt, day, countingSince, periods, trend: { start, counts },
+    downloads: { total: downloadsTotal, packages, daily: { start: dailyStart, totals: dailyTotals }, releases },
+    checks,
+  };
+}
+
+function versionOf(value: unknown, what: string): string {
+  if (typeof value !== 'string' || !VERSION.test(value)) {
+    throw new UsageSummaryError(`${what} is not a version`);
+  }
+  return value;
+}
+
+function packageCounts(value: unknown, what: string): PackageCount[] {
+  const counted = list(value, PACKAGE_FORMATS.length, what).map((item, i) => {
+    const part = object(item, PACKAGE_FIELDS, `${what}[${i}]`);
+    return { format: packageFormat(part.format, `${what}[${i}].format`), count: count(part.count, `${what}[${i}].count`) };
+  });
+  if (new Set(counted.map((item) => item.format)).size !== counted.length) {
+    throw new UsageSummaryError(`a package is given twice in ${what}`);
+  }
+  return counted;
+}
+
+/** The daily checks, checked against themselves and against each
+ *  period's older checks. */
+function checksOf(value: unknown, day: number, periods: Readonly<Record<PeriodName, UsagePeriod>>): UsageChecks {
+  const part = object(value, CHECKS_FIELDS, 'checks');
+  const start = count(part.start, 'checks.start', day);
+  const days = day - start + 1;
+  const versions = list(part.versions, VERSIONS_NAMED, 'checks.versions').map((v, i) => versionOf(v, `checks.versions[${i}]`));
+  if (new Set(versions).size !== versions.length) {
+    throw new UsageSummaryError('a version is named twice in checks.versions');
+  }
+  const counts = list(part.counts, LIMITS.historyDays, 'checks.counts').map((row, i) =>
+    list(row, versions.length, `checks.counts[${i}]`).map((n, v) => count(n, `checks.counts[${i}][${v}]`)));
+  const earlier = list(part.earlier, LIMITS.historyDays, 'checks.earlier').map((n, i) => count(n, `checks.earlier[${i}]`));
+  if (counts.length !== days || earlier.length !== days || counts.some((row) => row.length !== versions.length)) {
+    throw new UsageSummaryError("the daily checks do not run from their first day to the summary's day");
+  }
+  const countries = list(part.countries, LIMITS.countries, 'checks.countries').map((item, i): CheckCountry => {
+    const country = object(item, CHECK_COUNTRY_FIELDS, `checks.countries[${i}]`);
+    const countryCode = code(country.code, `checks.countries[${i}].code`);
+    if (countryCode === UNKNOWN_COUNTRY) {
+      throw new UsageSummaryError(`checks.countries[${i}] is the country Cloudflare gives no code for`);
+    }
+    const checksOfCountry = count(country.count, `checks.countries[${i}].count`);
+    if (checksOfCountry === 0) {
+      throw new UsageSummaryError(`checks.countries[${i}] has no checks`);
+    }
+    const firstDay = count(country.firstDay, `checks.countries[${i}].firstDay`, day);
+    if (firstDay < start) {
+      throw new UsageSummaryError("a country's first day is not within the daily checks");
+    }
+    return { code: countryCode, count: checksOfCountry, firstDay };
+  });
+  if (new Set(countries.map((country) => country.code)).size !== countries.length) {
+    throw new UsageSummaryError('a country is given twice in checks.countries');
+  }
+  const withoutCountry = count(part.withoutCountry, 'checks.withoutCountry');
+  const systems = list(part.systems, LIMITS.shares, 'checks.systems').map((item, i) => {
+    const tally = object(item, TALLY_FIELDS, `checks.systems[${i}]`);
+    if (typeof tally.name !== 'string' || !SHARE_NAME.test(tally.name)) {
+      throw new UsageSummaryError(`checks.systems[${i}].name is not a name the update server gives`);
+    }
+    return { name: tally.name, count: count(tally.count, `checks.systems[${i}].count`) };
+  });
+  const onDay = (i: number): number => (earlier[i] ?? 0) + (counts[i] ?? []).reduce((total, n) => total + n, 0);
+  let all = 0;
+  for (let i = 0; i < days; i += 1) all += onDay(i);
+  if (countries.reduce((total, country) => total + country.count, 0) + withoutCountry !== all
+    || systems.reduce((total, system) => total + system.count, 0) !== all) {
+    throw new UsageSummaryError('the countries or systems of the checks do not add up to the daily checks');
+  }
+  for (const name of PERIOD_NAMES) {
+    const days = periods[name].days;
+    if (days === null) continue;
+    let inPeriod = 0;
+    for (let d = Math.max(day - days + 1, start); d <= day; d += 1) inPeriod += onDay(d - start);
+    if (inPeriod !== periods[name].olderChecks) {
+      throw new UsageSummaryError(`the daily checks of ${name} do not add up to its older checks`);
+    }
+  }
+  return { start, versions, counts, earlier, countries, withoutCountry, systems };
 }
 
 /** Every country code `summary` names, sorted, without the one
@@ -400,6 +571,7 @@ export function countryCodes(summary: UsageSummary): string[] {
       if (place.country !== UNKNOWN_COUNTRY) codes.add(place.country);
     }
   }
+  for (const country of summary.checks.countries) codes.add(country.code);
   return [...codes].sort();
 }
 

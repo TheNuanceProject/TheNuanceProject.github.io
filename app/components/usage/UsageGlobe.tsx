@@ -48,6 +48,11 @@ interface UsageGlobeProps {
   readonly period: string;
   /** The summary's day, the UTC day it was made. */
   readonly day: number;
+  /** Countries shaded as used, beside those of the places. */
+  readonly countries?: ReadonlySet<string>;
+  /** On wide screens, grow to the height of what stands beside it rather
+   *  than keep the globe's own. */
+  readonly grow?: boolean;
   readonly ref?: Ref<GlobeHandle>;
 }
 
@@ -124,6 +129,10 @@ const WHEEL_ZOOM_PER_PIXEL = 0.0025;
 const WHEEL_EASING = 0.3;
 /** A wheel glide ends when it is this close to its zoom, in log units. */
 const WHEEL_SETTLED = 0.002;
+/** Until the visitor moves it, the globe turns west to east this many
+ *  degrees a second; not at all for a visitor who asks for reduced
+ *  motion, nor while it is off screen or the page is hidden. */
+const DRIFT_DEGREES_PER_SECOND = 3;
 
 const number = new Intl.NumberFormat('en-US');
 
@@ -163,7 +172,9 @@ interface Card {
  * UsageGlobe: a globe of the places WireTrace is used, drawn in the
  * visitor's browser from public-domain map data served by this site.
  *
- * It fills its frame like a map. Dragging turns it; the wheel, a pinch,
+ * Until it is pointed at, moved or reached by the keyboard, it turns
+ * slowly (`DRIFT_DEGREES_PER_SECOND`), except for a visitor who asks for
+ * reduced motion. It fills its frame like a map. Dragging turns it; the wheel, a pinch,
  * a double click, the buttons and the + and - keys zoom it at the
  * pointer, from the whole globe down to places 11 km apart; the arrow
  * keys turn it. Coastlines and borders get finer as it comes closer, and
@@ -173,7 +184,7 @@ interface Card {
  * part it. Nothing is drawn while nothing changes, and nothing is loaded
  * from anywhere else.
  */
-export function UsageGlobe({ places, titles, period, day, ref }: UsageGlobeProps) {
+export function UsageGlobe({ places, titles, period, day, countries, grow = false, ref }: UsageGlobeProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -182,7 +193,13 @@ export function UsageGlobe({ places, titles, period, day, ref }: UsageGlobeProps
   const [failed, setFailed] = useState(false);
   /** What the drawing loop reads: kept outside React so a frame never
    *  waits for a render. */
-  const live = useRef({ places, titles, highlight: null as number | null, hot: null as string | null });
+  const live = useRef({
+    places,
+    titles,
+    countries: countries ?? (new Set() as ReadonlySet<string>),
+    highlight: null as number | null,
+    hot: null as string | null,
+  });
   const api = useRef<GlobeHandle | null>(null);
   const zoomButtons = useRef<{ zoomIn(): void; zoomOut(): void; whole(): void; redraw(): void } | null>(null);
 
@@ -220,7 +237,7 @@ export function UsageGlobe({ places, titles, period, day, ref }: UsageGlobeProps
       divider: token('--color-divider'),
       text: token('--color-text'),
       secondary: token('--color-text-secondary'),
-      mark: token('--color-accent-strong'),
+      mark: token('--color-text'),
       sans: token('--font-sans'),
       mono: token('--font-mono'),
       medium: token('--font-weight-medium'),
@@ -235,7 +252,7 @@ export function UsageGlobe({ places, titles, period, day, ref }: UsageGlobeProps
     };
 
     const usedCountries = () =>
-      new Set(state.places.map((place) => place.country));
+      new Set([...state.countries, ...state.places.map((place) => place.country)]);
 
     /** The markers of the places on the visible half, for the current view. */
     const layout = (): Shown[] => {
@@ -476,7 +493,46 @@ export function UsageGlobe({ places, titles, period, day, ref }: UsageGlobeProps
 
     // ---- Moving the view ----
 
+    // The drift: a slow turn until the visitor first moves the globe.
+    let drifting = !reduced.matches;
+    let onScreen = false;
+    let drift = 0;
+    let lastDrift = 0;
+    const driftStep = (now: number) => {
+      drift = 0;
+      if (!drifting || !onScreen || document.hidden || !alive) {
+        lastDrift = 0;
+        return;
+      }
+      if (lastDrift) {
+        view = { ...view, lon: wrapLongitude(view.lon + (DRIFT_DEGREES_PER_SECOND * (now - lastDrift)) / 1000) };
+        request();
+      }
+      lastDrift = now;
+      drift = requestAnimationFrame(driftStep);
+    };
+    const resumeDrift = () => {
+      if (drifting && onScreen && !document.hidden && !drift) drift = requestAnimationFrame(driftStep);
+    };
+    const endDrift = () => {
+      drifting = false;
+      cancelAnimationFrame(drift);
+      drift = 0;
+    };
+    const visibility = new IntersectionObserver((entries) => {
+      onScreen = entries.some((entry) => entry.isIntersecting);
+      resumeDrift();
+    });
+    visibility.observe(frameElement);
+    const onPageVisibility = () => resumeDrift();
+    document.addEventListener('visibilitychange', onPageVisibility);
+    const onMotionPreference = () => {
+      if (reduced.matches) endDrift();
+    };
+    reduced.addEventListener('change', onMotionPreference);
+
     const stop = () => {
+      endDrift();
       cancelAnimationFrame(motion);
       motion = 0;
       wheel = null;
@@ -802,10 +858,17 @@ export function UsageGlobe({ places, titles, period, day, ref }: UsageGlobeProps
     canvas.addEventListener('dblclick', onDoubleClick);
     canvas.addEventListener('keydown', onKey);
     canvas.addEventListener('wheel', onWheel, { passive: false });
+    // Pointed at or reached by the keyboard, the globe holds still to be read.
+    canvas.addEventListener('pointerenter', endDrift);
+    canvas.addEventListener('focus', endDrift);
     return () => {
       alive = false;
       cancelAnimationFrame(drawQueued);
       cancelAnimationFrame(motion);
+      cancelAnimationFrame(drift);
+      visibility.disconnect();
+      document.removeEventListener('visibilitychange', onPageVisibility);
+      reduced.removeEventListener('change', onMotionPreference);
       themeWatch.disconnect();
       sizeWatch.disconnect();
       density?.removeEventListener('change', onDensity);
@@ -819,6 +882,8 @@ export function UsageGlobe({ places, titles, period, day, ref }: UsageGlobeProps
       canvas.removeEventListener('dblclick', onDoubleClick);
       canvas.removeEventListener('keydown', onKey);
       canvas.removeEventListener('wheel', onWheel);
+      canvas.removeEventListener('pointerenter', endDrift);
+      canvas.removeEventListener('focus', endDrift);
     };
   }, []);
 
@@ -827,8 +892,9 @@ export function UsageGlobe({ places, titles, period, day, ref }: UsageGlobeProps
   useEffect(() => {
     live.current.places = places;
     live.current.titles = titles;
+    live.current.countries = countries ?? new Set();
     zoomButtons.current?.redraw();
-  }, [places, titles]);
+  }, [places, titles, countries]);
 
   // The card sits beside its marker: to the right, else to the left, else
   // above or below, always inside the frame and clear of the buttons.
@@ -859,13 +925,13 @@ export function UsageGlobe({ places, titles, period, day, ref }: UsageGlobeProps
   return (
     <div
       ref={frameRef}
-      className="relative h-104 md:h-140 overflow-hidden rounded-md border border-divider bg-paper touch-pan-y"
+      className={`relative h-104 md:h-140 overflow-hidden rounded-md border border-divider bg-paper touch-pan-y ${grow ? 'lg:h-auto lg:min-h-140 lg:flex-1' : ''}`}
     >
       <canvas
         ref={canvasRef}
         tabIndex={0}
         role="img"
-        aria-label={`A globe of the places WireTrace installations checked from in ${period}, with their numbers. The same places are listed beside it.`}
+        aria-label={`A globe of the countries WireTrace was used in, shaded, and the places its installations checked from in ${period}, with their numbers. The countries and the places are also listed on this page.`}
         aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + - 0 Escape"
         className="absolute inset-0 block h-full w-full cursor-grab rounded-md focus-visible:-outline-offset-4 active:cursor-grabbing"
       />

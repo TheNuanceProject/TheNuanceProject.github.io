@@ -77,3 +77,15 @@ export function readReleases(value: unknown, githubUrl: string): Release[] {
   }
   return releases.sort(compare);
 }
+
+/**
+ * Throws unless every release has its one line in `summaries`: the
+ * releases timeline shows each release with its line, so a release is
+ * never published on the site without one.
+ */
+export function requireSummaries(releases: readonly Release[], summaries: Readonly<Record<string, string>>): void {
+  const missing = releases.filter((release) => !summaries[release.version]?.trim()).map((release) => release.version);
+  if (missing.length > 0) {
+    throw new ReleasesError(`no line for release ${missing.join(', ')} in releaseSummaries: write one before building`);
+  }
+}
