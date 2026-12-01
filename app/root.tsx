@@ -18,6 +18,7 @@ import { ThemeProvider } from '~/lib/theme';
 import { siteConfig } from '~/config/site.config';
 import { logConsoleSignature } from '~/lib/console-signature';
 import { COLOURS } from '~/lib/design-tokens';
+import { BROWSER_COLOURS, DEFAULT_THEME, THEME_SCRIPT } from '~/lib/theme-choice';
 
 // The site's fonts, served from this site itself: no request leaves for
 // a font service. Each file covers only the characters it is needed for.
@@ -39,10 +40,10 @@ import './styles/globals.css';
  * and renders the persistent chrome (Header, Footer) around the
  * routed `<Outlet />`.
  *
- * The `themeScript` block runs before React hydrates and reads the
- * user's saved preference (or their OS setting) to set the
- * `data-theme` attribute on `<html>`. That guarantees no flash of
- * the wrong theme on first paint.
+ * Every page is built in `DEFAULT_THEME` (dark). The `THEME_SCRIPT`
+ * block runs in the head before the page is drawn and applies a
+ * visitor's kept choice from the theme switch, if any, so a page never
+ * flashes the other theme.
  *
  * The Cloudflare Web Analytics beacon is injected only when the
  * `VITE_CLOUDFLARE_ANALYTICS_TOKEN` environment variable is set at
@@ -91,17 +92,13 @@ export const meta: MetaFunction = () => [
   { name: 'robots', content: 'index, follow' },
 ];
 
-// ─── Inline theme-before-hydration script ──────────────────────────────
-
-const themeScript = `(function(){try{var s=localStorage.getItem('nuance-theme');var d=window.matchMedia('(prefers-color-scheme: dark)').matches;document.documentElement.setAttribute('data-theme',s||(d?'dark':'light'))}catch(e){}})()`;
-
 // ─── Layout ────────────────────────────────────────────────────────────
 
 export function Layout({ children }: { children: React.ReactNode }) {
   const cloudflareToken = import.meta.env.VITE_CLOUDFLARE_ANALYTICS_TOKEN;
 
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" data-theme={DEFAULT_THEME} suppressHydrationWarning>
       <head>
         {/*
           Static head elements: these are identical on every page and
@@ -116,21 +113,16 @@ export function Layout({ children }: { children: React.ReactNode }) {
         />
         <meta
           name="theme-color"
-          media="(prefers-color-scheme: light)"
-          content={COLOURS.light.paper}
-        />
-        <meta
-          name="theme-color"
-          media="(prefers-color-scheme: dark)"
-          content={COLOURS.dark.paper}
+          content={BROWSER_COLOURS[DEFAULT_THEME]}
+          suppressHydrationWarning
         />
 
         {/* Per-route meta and link tags injected by React Router. */}
         <Meta />
         <Links />
 
-        {/* Set `data-theme` before hydration to prevent flash. */}
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        {/* A visitor's kept theme, applied before the page is drawn. */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
       </head>
       <body>
         {children}

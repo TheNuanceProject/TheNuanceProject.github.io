@@ -76,8 +76,8 @@ describe('the usage story', () => {
 
 describe('reachedCountries', () => {
   it('joins the countries of the checks and of the installations, the new marked', () => {
-    expect(reachedCountries(summary()).map((c) => [c.code, c.checks, c.installations, c.isNew])).toEqual([
-      ['IN', 9, 5, false], ['DE', 1, 2, true], ['UA', 1, 0, false], ['US', 0, 1, false],
+    expect(reachedCountries(summary()).map((c) => [c.code, c.checks, c.firstDay !== null, c.isNew])).toEqual([
+      ['IN', 9, true, false], ['DE', 1, true, true], ['UA', 1, true, false], ['US', 0, false, false],
     ]);
   });
 

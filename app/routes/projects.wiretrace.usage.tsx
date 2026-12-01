@@ -5,6 +5,7 @@ import { Container } from '~/components/Container';
 import { Prose } from '~/components/Prose';
 import { Breadcrumbs } from '~/components/Breadcrumbs';
 import { DownloadsChart } from '~/components/usage/DownloadsChart';
+import { PageStack } from '~/components/usage/PageStack';
 import { type GlobeHandle, UsageGlobe } from '~/components/usage/UsageGlobe';
 import { UsageTrend } from '~/components/usage/UsageTrend';
 import { type VersionSeries, VersionsChart } from '~/components/usage/VersionsChart';
@@ -21,6 +22,7 @@ import {
   dayDate,
 } from '~/lib/build-data/usage-summary';
 import { useLiveSummary } from '~/lib/usage/live-summary';
+import { pageSet } from '~/lib/usage/pages';
 import { type Locate, placeTitle } from '~/lib/usage/places';
 import { withRegionNames } from '~/lib/usage/region-names';
 import { versionSlots } from '~/lib/usage/series';
@@ -444,29 +446,33 @@ export default function WireTraceUsage({ loaderData }: Route.ComponentProps) {
   const period: UsagePeriod | null = summary?.periods[periodName] ?? null;
   const places = useMemo(() => period?.places ?? [], [period]);
   const titles = useMemo(() => places.map((place) => placeTitle(place, names, locate)), [places, names, locate]);
-  const listed = useMemo(() => {
-    const rows = places.map((place, index) => ({ place, index, title: titles[index] }));
-    return order === 'latest' && periodName !== 'all'
-      ? rows
-      : [...rows].sort(
-          (a, b) =>
-            b.place.installations - a.place.installations ||
-            (a.title?.name ?? '').localeCompare(b.title?.name ?? '', 'en')
-        );
-  }, [places, titles, order, periodName]);
-  const pages = Math.max(1, Math.ceil(listed.length / ROWS_PER_PAGE));
-  const shownPage = Math.min(page, pages - 1);
-  const onPage = listed.slice(shownPage * ROWS_PER_PAGE, (shownPage + 1) * ROWS_PER_PAGE);
+  // All time lists each place once, by its installations; a shorter
+  // period can also list them by their latest check.
+  const placeOrders: readonly PlaceOrder[] = periodName === 'all' ? ['installations'] : ['latest', 'installations'];
+  const listedIn = useMemo(() => {
+    const latest = places.map((place, index) => ({ place, index, title: titles[index] }));
+    const most = [...latest].sort(
+      (a, b) =>
+        b.place.installations - a.place.installations ||
+        (a.title?.name ?? '').localeCompare(b.title?.name ?? '', 'en')
+    );
+    return { latest, installations: most };
+  }, [places, titles]);
+  const placeSet = pageSet(placeOrders, (name) => listedIn[name], periodName === 'all' ? 'installations' : order, page, ROWS_PER_PAGE);
 
-  const countries = useMemo(() => {
-    const rows = reached.map((country) => ({ ...country, name: names[country.code] ?? country.code }));
-    return countryOrder === 'newest'
-      ? rows.sort((a, b) => (b.firstDay ?? -1) - (a.firstDay ?? -1) || a.name.localeCompare(b.name, 'en'))
-      : rows;
-  }, [reached, names, countryOrder]);
-  const countryPages = Math.max(1, Math.ceil(countries.length / ROWS_PER_PAGE));
-  const shownCountryPage = Math.min(countryPage, countryPages - 1);
-  const countriesOnPage = countries.slice(shownCountryPage * ROWS_PER_PAGE, (shownCountryPage + 1) * ROWS_PER_PAGE);
+  const countriesIn = useMemo(() => {
+    const most = reached.map((country) => ({ ...country, name: names[country.code] ?? country.code }));
+    const newest = [...most].sort((a, b) => (b.firstDay ?? -1) - (a.firstDay ?? -1) || a.name.localeCompare(b.name, 'en'));
+    return { most, newest };
+  }, [reached, names]);
+  const countryCount = countriesIn.most.length;
+  const countrySet = pageSet(
+    COUNTRY_ORDERS.map((option) => option.name),
+    (name) => countriesIn[name],
+    countryOrder,
+    countryPage,
+    ROWS_PER_PAGE
+  );
 
   const versionSeries = useMemo((): VersionSeries[] => {
     if (summary === null) return [];
@@ -582,7 +588,7 @@ export default function WireTraceUsage({ loaderData }: Route.ComponentProps) {
             </Card>
             <Card label="Countries">
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="font-sans text-caption text-text-tertiary">{number.format(countries.length)} {countries.length === 1 ? 'country' : 'countries'}</p>
+                <p className="font-sans text-caption text-text-tertiary">{number.format(countryCount)} {countryCount === 1 ? 'country' : 'countries'}</p>
                 <Segments
                   label="Order of countries"
                   options={COUNTRY_ORDERS}
@@ -593,39 +599,43 @@ export default function WireTraceUsage({ loaderData }: Route.ComponentProps) {
                   }}
                 />
               </div>
-              <div className="min-w-0 overflow-x-auto">
-                <table className="w-full border-collapse font-sans text-ui">
-                  <thead>
-                    <tr className="border-b border-divider">
-                      <th scope="col" className={`${TH} text-left`}>Country, first seen</th>
-                      <th scope="col" className={`${TH} pl-3 text-right`}>Checks</th>
-                      <th scope="col" className={`${TH} pl-3 text-right`}>Installations</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {countriesOnPage.map((country: ReachedCountry & { name: string }) => (
-                      <tr key={country.code} className="border-b border-divider">
-                        <td className="py-2">
-                          <span className="flex flex-col items-start gap-0.5">
-                            <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                              <span className="text-text">{country.name}</span>
-                              {country.isNew && (
-                                <span className="rounded-full border border-edge px-2 font-sans text-caption text-accent-strong">New</span>
-                              )}
-                            </span>
-                            <span className="text-caption text-text-tertiary">
-                              {country.firstDay === null ? 'Seen by an installation' : dayWords(country.firstDay)}
-                            </span>
-                          </span>
-                        </td>
-                        <td className="py-2 pl-3 text-right align-top font-mono text-mono tabular-nums">{number.format(country.checks)}</td>
-                        <td className="py-2 pl-3 text-right align-top font-mono text-mono tabular-nums">{number.format(country.installations)}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <Pages label="Pages of countries" page={shownCountryPage} pages={countryPages} onChange={setCountryPage} />
+              <PageStack pages={countrySet.pages} shown={countrySet.shown}>
+                {(rows) => (
+                  <div className="min-w-0 overflow-x-auto">
+                    <table className="w-full border-collapse font-sans text-ui">
+                      <thead>
+                        <tr className="border-b border-divider">
+                          <th scope="col" className={`${TH} text-left`}>Country, first seen</th>
+                          <th scope="col" className={`${TH} pl-3 text-right`}>Update checks</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rows.map((country: ReachedCountry & { name: string }) => (
+                          <tr key={country.code} className="border-b border-divider">
+                            <td className="py-2">
+                              <span className="flex flex-col items-start gap-0.5">
+                                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                  <span className="text-text">{country.name}</span>
+                                  {country.isNew && (
+                                    <span className="rounded-full border border-edge px-2 font-sans text-caption text-accent-strong">New</span>
+                                  )}
+                                </span>
+                                <span className="text-caption text-text-tertiary">
+                                  {country.firstDay === null ? 'Seen by an installation' : dayWords(country.firstDay)}
+                                </span>
+                              </span>
+                            </td>
+                            <td className="py-2 pl-3 text-right align-top font-mono text-mono tabular-nums">
+                              {country.firstDay === null ? '' : number.format(country.checks)}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </PageStack>
+              <Pages label="Pages of countries" page={countrySet.page} pages={countrySet.count} onChange={setCountryPage} />
             </Card>
           </div>
         </Section>
@@ -655,7 +665,7 @@ export default function WireTraceUsage({ loaderData }: Route.ComponentProps) {
             <div className="flex flex-col gap-3">
               <div className="flex flex-wrap items-center justify-between gap-3">
                 <p className="font-sans text-caption text-text-tertiary">
-                  {number.format(listed.length)} {listed.length === 1 ? 'place' : 'places'},{' '}
+                  {number.format(places.length)} {places.length === 1 ? 'place' : 'places'},{' '}
                   {periodName === 'all' ? 'where each installation was first counted' : `at each installation's latest update check, ${chosen.text}`}
                 </p>
                 {periodName !== 'all' && (
@@ -670,54 +680,58 @@ export default function WireTraceUsage({ loaderData }: Route.ComponentProps) {
                   />
                 )}
               </div>
-              <div className="min-w-0 overflow-x-auto">
-                <table className="w-full border-collapse font-sans text-ui">
-                  <thead>
-                    <tr className="border-b border-divider">
-                      <th scope="col" className={`${TH} text-left`}>Place</th>
-                      <th scope="col" className={`${TH} pl-4 text-right`}>Installations</th>
-                      {periodName !== 'all' && <th scope="col" className={`${TH} pl-4 text-right`}>Last check</th>}
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {onPage.length === 0 ? (
-                      <tr>
-                        <td colSpan={3} className="py-3 text-text-secondary">{none}</td>
-                      </tr>
-                    ) : (
-                      onPage.map(({ place, index, title }) => (
-                        <tr
-                          key={index}
-                          className="border-b border-divider align-top"
-                          onMouseEnter={() => globe.current?.highlight(index)}
-                          onMouseLeave={() => globe.current?.highlight(null)}
-                        >
-                          <td className="py-2">
-                            <button
-                              type="button"
-                              onClick={() => show(index)}
-                              onFocus={() => globe.current?.highlight(index)}
-                              onBlur={() => globe.current?.highlight(null)}
-                              aria-label={`Show ${title?.name ?? 'this place'} on the globe`}
-                              className="flex min-h-(--size-target-min) cursor-pointer flex-col items-start gap-0.5 text-left"
-                            >
-                              <span className="text-text whitespace-nowrap">{title?.name}</span>
-                              {title?.country && <span className="text-caption text-text-tertiary">{title.country}</span>}
-                            </button>
-                          </td>
-                          <td className="py-2 pl-4 text-right font-mono text-mono tabular-nums">{number.format(place.installations)}</td>
-                          {periodName !== 'all' && (
-                            <td className="py-2 pl-4 text-right whitespace-nowrap text-text-secondary">
-                              {place.lastSeen === null ? '' : dayText(place.lastSeen, summary.day)}
-                            </td>
-                          )}
+              <PageStack pages={placeSet.pages} shown={placeSet.shown}>
+                {(rows) => (
+                  <div className="min-w-0 overflow-x-auto">
+                    <table className="w-full border-collapse font-sans text-ui">
+                      <thead>
+                        <tr className="border-b border-divider">
+                          <th scope="col" className={`${TH} text-left`}>Place</th>
+                          <th scope="col" className={`${TH} pl-4 text-right`}>Installations</th>
+                          {periodName !== 'all' && <th scope="col" className={`${TH} pl-4 text-right`}>Last check</th>}
                         </tr>
-                      ))
-                    )}
-                  </tbody>
-                </table>
-              </div>
-              <Pages label="Pages of places" page={shownPage} pages={pages} onChange={setPage} />
+                      </thead>
+                      <tbody>
+                        {rows.length === 0 ? (
+                          <tr>
+                            <td colSpan={3} className="py-3 text-text-secondary">{none}</td>
+                          </tr>
+                        ) : (
+                          rows.map(({ place, index, title }) => (
+                            <tr
+                              key={index}
+                              className="border-b border-divider align-top"
+                              onMouseEnter={() => globe.current?.highlight(index)}
+                              onMouseLeave={() => globe.current?.highlight(null)}
+                            >
+                              <td className="py-2">
+                                <button
+                                  type="button"
+                                  onClick={() => show(index)}
+                                  onFocus={() => globe.current?.highlight(index)}
+                                  onBlur={() => globe.current?.highlight(null)}
+                                  aria-label={`Show ${title?.name ?? 'this place'} on the globe`}
+                                  className="flex min-h-(--size-target-min) cursor-pointer flex-col items-start gap-0.5 text-left"
+                                >
+                                  <span className="text-text whitespace-nowrap">{title?.name}</span>
+                                  {title?.country && <span className="text-caption text-text-tertiary">{title.country}</span>}
+                                </button>
+                              </td>
+                              <td className="py-2 pl-4 text-right font-mono text-mono tabular-nums">{number.format(place.installations)}</td>
+                              {periodName !== 'all' && (
+                                <td className="py-2 pl-4 text-right whitespace-nowrap text-text-secondary">
+                                  {place.lastSeen === null ? '' : dayText(place.lastSeen, summary.day)}
+                                </td>
+                              )}
+                            </tr>
+                          ))
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </PageStack>
+              <Pages label="Pages of places" page={placeSet.page} pages={placeSet.count} onChange={setPage} />
             </div>
             <div className="grid gap-6 border-t border-divider pt-6 md:grid-cols-3">
               {period.versions === null ? (

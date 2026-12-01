@@ -1,16 +1,17 @@
 // SPDX-License-Identifier: MIT
 import { createContext, useCallback, useState, type ReactNode } from 'react';
 
+import { BROWSER_COLOURS, DEFAULT_THEME, STORAGE_KEY, asTheme, type Theme } from '~/lib/theme-choice';
+
 /**
  * Theme system.
  *
  * Centralised theme state with React Context. Any component in the
  * tree can read the current theme or toggle it via `useTheme()`.
  *
- * During prerendering (build time) there is no `document` or
- * `localStorage`, so the provider starts in a safe default ('light') and
- * the no-flash script in `root.tsx` sets the real theme attribute on
- * `<html>` before hydration. On the client, the initial state is read
+ * The built HTML carries `DEFAULT_THEME` on `<html>`, and the head script
+ * in `root.tsx` (`THEME_SCRIPT`) replaces it with a visitor's kept choice
+ * before the page is drawn. On the client, the initial state is read
  * directly from that attribute (`readDOMTheme`), so React state matches the
  * DOM from the first render. The `<html>` element carries
  * `suppressHydrationWarning`, which is what keeps React from stripping the
@@ -18,7 +19,7 @@ import { createContext, useCallback, useState, type ReactNode } from 'react';
  * entirely by that attribute and the CSS tokens keyed on it.
  */
 
-export type Theme = 'light' | 'dark';
+export type { Theme };
 
 export interface ThemeContextValue {
   theme: Theme;
@@ -31,16 +32,14 @@ export const ThemeContext = createContext<ThemeContextValue | undefined>(
   undefined
 );
 
-const STORAGE_KEY = 'nuance-theme';
-
 function readDOMTheme(): Theme {
-  if (typeof document === 'undefined') return 'light';
-  const attr = document.documentElement.getAttribute('data-theme');
-  return attr === 'dark' ? 'dark' : 'light';
+  if (typeof document === 'undefined') return DEFAULT_THEME;
+  return asTheme(document.documentElement.getAttribute('data-theme')) ?? DEFAULT_THEME;
 }
 
 function applyTheme(theme: Theme): void {
   document.documentElement.setAttribute('data-theme', theme);
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', BROWSER_COLOURS[theme]);
   try {
     localStorage.setItem(STORAGE_KEY, theme);
   } catch {

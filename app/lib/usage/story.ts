@@ -45,8 +45,6 @@ export interface ReachedCountry {
   readonly code: string;
   /** Update checks without the number since they were first kept. */
   readonly checks: number;
-  /** Installations counted in it since counting began. */
-  readonly installations: number;
   /** The day of its first update check; null when only an installation
    *  was counted there, which keeps no day. */
   readonly firstDay: number | null;
@@ -54,22 +52,21 @@ export interface ReachedCountry {
   readonly isNew: boolean;
 }
 
-/** Every country WireTrace was used in, most checks and installations
- *  first. */
+/** Every country WireTrace was used in: those of the update checks, most
+ *  first, then those known only from an installation of 2.3 or later. */
 export function reachedCountries(summary: UsageSummary): ReachedCountry[] {
-  const byCode = new Map<string, { checks: number; installations: number; firstDay: number | null }>();
+  const byCode = new Map<string, { checks: number; firstDay: number | null }>();
   for (const country of summary.checks.countries) {
-    byCode.set(country.code, { checks: country.count, installations: 0, firstDay: country.firstDay });
+    byCode.set(country.code, { checks: country.count, firstDay: country.firstDay });
   }
   for (const country of summary.periods.all.countries) {
-    if (country.code === UNKNOWN_COUNTRY) continue;
-    const known = byCode.get(country.code);
-    byCode.set(country.code, { checks: known?.checks ?? 0, installations: country.installations, firstDay: known?.firstDay ?? null });
+    if (country.code === UNKNOWN_COUNTRY || byCode.has(country.code)) continue;
+    byCode.set(country.code, { checks: 0, firstDay: null });
   }
   const newFrom = summary.day - NEW_DAYS + 1;
   return [...byCode.entries()]
     .map(([code, figures]) => ({ code, ...figures, isNew: figures.firstDay !== null && figures.firstDay >= newFrom }))
-    .sort((a, b) => b.checks + b.installations - (a.checks + a.installations) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
+    .sort((a, b) => b.checks - a.checks || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
 }
 
 /** All update checks without the number in the daily checks. */
