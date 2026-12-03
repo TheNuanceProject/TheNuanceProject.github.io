@@ -4,7 +4,7 @@ import { geoDistance, geoGraticule10, geoOrthographic, geoPath } from 'd3-geo';
 import { Globe, Minus, Plus } from 'lucide-react';
 
 import { Icon } from '~/components/icons/Icon';
-import { type UsagePlace, dayDate } from '~/lib/build-data/usage-summary';
+import { dayDate } from '~/lib/build-data/usage-summary';
 import { formatIsoDate } from '~/lib/content/dates';
 import { MEASURES, TYPE } from '~/lib/design-tokens';
 import { MARKER_GAP, type Marker, clusterMarkers, markerRadius } from '~/lib/usage/clusters';
@@ -39,13 +39,39 @@ export interface GlobeHandle {
   highlight(place: number | null): void;
 }
 
+/** A place the globe marks, with what is counted there. */
+export interface GlobePlace {
+  readonly lat: number;
+  readonly lon: number;
+  /** Null when Cloudflare names no city. */
+  readonly name: string | null;
+  /** ISO 3166-1 alpha-2; `XX` when Cloudflare gave none. */
+  readonly country: string;
+  /** A whole number from 1. */
+  readonly count: number;
+  /** The day its figures card names (`GlobeMeasure.dayLabel`); null for
+   *  none. */
+  readonly day: number | null;
+}
+
+/** What the globe's markers count, in the page's words. */
+export interface GlobeMeasure {
+  /** What is counted, as a heading: "Installations". */
+  readonly what: string;
+  /** The time it is counted in: "all time", "since November 17, 2026". */
+  readonly within: string;
+  /** What a place's day is: "Last check". */
+  readonly dayLabel: string;
+  /** The globe described for assistive technology. */
+  readonly description: string;
+}
+
 interface UsageGlobeProps {
-  readonly places: readonly UsagePlace[];
+  readonly places: readonly GlobePlace[];
   /** The name of each place, in the order of `places`. */
   readonly titles: readonly PlaceTitle[];
-  /** The period the places are counted in, as the page names it, such
-   *  as "the last 30 days" or "all time". */
-  readonly period: string;
+  /** What the markers count. */
+  readonly measure: GlobeMeasure;
   /** The summary's day, the UTC day it was made. */
   readonly day: number;
   /** Countries shaded as used, beside those of the places. */
@@ -161,7 +187,7 @@ interface Shown extends Marker {
 interface Card {
   /** The places it was made for: a card made for others is no longer
    *  shown. */
-  readonly source: readonly UsagePlace[];
+  readonly source: readonly GlobePlace[];
   readonly x: number;
   readonly y: number;
   readonly radius: number;
@@ -184,7 +210,7 @@ interface Card {
  * part it. Nothing is drawn while nothing changes, and nothing is loaded
  * from anywhere else.
  */
-export function UsageGlobe({ places, titles, period, day, countries, grow = false, ref }: UsageGlobeProps) {
+export function UsageGlobe({ places, titles, measure, day, countries, grow = false, ref }: UsageGlobeProps) {
   const frameRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -259,7 +285,7 @@ export function UsageGlobe({ places, titles, period, day, countries, grow = fals
       const centre: [number, number] = [view.lon, view.lat];
       const seen: { index: number; x: number; y: number; count: number }[] = [];
       state.places.forEach((place, index) => {
-        const count = place.installations;
+        const count = place.count;
         if (geoDistance(centre, [place.lon, place.lat]) > Math.PI / 2 - HORIZON_MARGIN) return;
         const point = projection([place.lon, place.lat]);
         if (!point) return;
@@ -571,10 +597,10 @@ export function UsageGlobe({ places, titles, period, day, countries, grow = fals
     const zoomBy = (factor: number) => moveTo({ ...view, zoom: clampZoom(view.zoom * factor) }, slow);
 
     /** The zoom at which two places stand apart as markers of their own. */
-    const apartAt = (a: UsagePlace, b: UsagePlace) =>
+    const apartAt = (a: GlobePlace, b: GlobePlace) =>
       zoomForSeparation(
         geoDistance([a.lon, a.lat], [b.lon, b.lat]),
-        markerRadius(a.installations, 1) + markerRadius(b.installations, 1) + MARKER_GAP + PART_ROOM,
+        markerRadius(a.count, 1) + markerRadius(b.count, 1) + MARKER_GAP + PART_ROOM,
         frame
       );
 
@@ -596,7 +622,7 @@ export function UsageGlobe({ places, titles, period, day, countries, grow = fals
     /** Zooms in on a group until the closest two of its places stand
      *  apart, so it parts into at least two markers. */
     const part = (marker: Shown) => {
-      const points = marker.places.map((i) => state.places[i]).filter((p): p is UsagePlace => p !== undefined);
+      const points = marker.places.map((i) => state.places[i]).filter((p): p is GlobePlace => p !== undefined);
       let zoom = Infinity;
       points.forEach((a, i) => {
         for (const b of points.slice(i + 1)) zoom = Math.min(zoom, apartAt(a, b));
@@ -931,7 +957,7 @@ export function UsageGlobe({ places, titles, period, day, countries, grow = fals
         ref={canvasRef}
         tabIndex={0}
         role="img"
-        aria-label={`A globe of the countries WireTrace was used in, shaded, and the places its installations checked from in ${period}, with their numbers. The countries and the places are also listed on this page.`}
+        aria-label={measure.description}
         aria-keyshortcuts="ArrowLeft ArrowRight ArrowUp ArrowDown + - 0 Escape"
         className="absolute inset-0 block h-full w-full cursor-grab rounded-md focus-visible:-outline-offset-4 active:cursor-grabbing"
       />
@@ -978,7 +1004,7 @@ export function UsageGlobe({ places, titles, period, day, countries, grow = fals
           The outlines of the countries could not be loaded. The places are listed beside the globe.
         </p>
       )}
-      {card && card.source === places && <FiguresCard key={card.places.join(',')} cardRef={cardRef} card={card} places={places} titles={titles} period={period} day={day} />}
+      {card && card.source === places && <FiguresCard key={card.places.join(',')} cardRef={cardRef} card={card} places={places} titles={titles} measure={measure} day={day} />}
     </div>
   );
 }
@@ -986,18 +1012,18 @@ export function UsageGlobe({ places, titles, period, day, countries, grow = fals
 interface FiguresCardProps {
   readonly cardRef: Ref<HTMLDivElement>;
   readonly card: Card;
-  readonly places: readonly UsagePlace[];
+  readonly places: readonly GlobePlace[];
   readonly titles: readonly PlaceTitle[];
-  readonly period: string;
+  readonly measure: GlobeMeasure;
   readonly day: number;
 }
 
 /** The figures of a marker: one place's in rows, or a group's places in a
  *  short table with their total. */
-function FiguresCard({ cardRef, card, places, titles, period, day }: FiguresCardProps) {
+function FiguresCard({ cardRef, card, places, titles, measure, day }: FiguresCardProps) {
   const members = card.places
     .map((index) => ({ place: places[index], title: titles[index] }))
-    .filter((m): m is { place: UsagePlace; title: PlaceTitle } => m.place !== undefined && m.title !== undefined);
+    .filter((m): m is { place: GlobePlace; title: PlaceTitle } => m.place !== undefined && m.title !== undefined);
   const [only] = members;
   return (
     <div
@@ -1015,14 +1041,16 @@ function FiguresCard({ cardRef, card, places, titles, period, day }: FiguresCard
             </p>
           </div>
           <dl className="m-0 grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-x-4 gap-y-2 border-t border-divider pt-3">
-            <dt className="font-sans text-caption text-text-secondary">Installations, {period}</dt>
+            <dt className="font-sans text-caption text-text-secondary">
+              {measure.what}, {measure.within}
+            </dt>
             <dd className="m-0 text-right font-mono text-mono text-text tabular-nums">
-              {number.format(only.place.installations)}
+              {number.format(only.place.count)}
             </dd>
-            {only.place.lastSeen !== null && (
+            {only.place.day !== null && (
               <>
-                <dt className="font-sans text-caption text-text-secondary">Last check</dt>
-                <dd className="m-0 text-right font-sans text-ui text-text">{onDay(only.place.lastSeen, day)}</dd>
+                <dt className="font-sans text-caption text-text-secondary">{measure.dayLabel}</dt>
+                <dd className="m-0 text-right font-sans text-ui text-text">{onDay(only.place.day, day)}</dd>
               </>
             )}
           </dl>
@@ -1039,20 +1067,20 @@ function FiguresCard({ cardRef, card, places, titles, period, day }: FiguresCard
             <thead>
               <tr>
                 <th scope="col" className="pt-3 pb-1 text-left font-sans text-caption font-regular text-text-tertiary">Place</th>
-                <th scope="col" className="pt-3 pb-1 text-right font-sans text-caption font-regular text-text-tertiary">Installations</th>
+                <th scope="col" className="pt-3 pb-1 text-right font-sans text-caption font-regular text-text-tertiary">{measure.what}</th>
               </tr>
             </thead>
             <tbody>
               {members.map(({ place, title }, i) => (
                 <tr key={card.places[i]} className="border-b border-divider">
                   <td className="py-1 pr-3 font-sans text-ui text-text">{title.name}</td>
-                  <td className="py-1 text-right font-mono text-mono text-text tabular-nums">{number.format(place.installations)}</td>
+                  <td className="py-1 text-right font-mono text-mono text-text tabular-nums">{number.format(place.count)}</td>
                 </tr>
               ))}
               <tr>
                 <td className="pt-1 font-sans text-ui font-medium text-text">Total</td>
                 <td className="pt-1 text-right font-mono text-mono font-medium text-text tabular-nums">
-                  {number.format(members.reduce((total, m) => total + m.place.installations, 0))}
+                  {number.format(members.reduce((total, m) => total + m.place.count, 0))}
                 </td>
               </tr>
             </tbody>

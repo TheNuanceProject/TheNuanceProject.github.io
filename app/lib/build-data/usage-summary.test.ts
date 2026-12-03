@@ -38,6 +38,8 @@ function sampleObject() {
       countries: { code: string; count: number; firstDay: number }[];
       withoutCountry: number;
       systems: { name: string; count: number }[];
+      placesStart: number | null;
+      places: { lat: number; lon: number; name: string | null; country: string; count: number; firstDay: number }[];
     };
   };
 }
@@ -67,10 +69,14 @@ describe('readUsageSummary', () => {
     expect(summary.periods.all.places.every((place) => place.lastSeen === null)).toBe(true);
     expect(summary.periods.month.places.every((place) => place.lastSeen !== null)).toBe(true);
     expect(summary.trend.counts).toHaveLength(summary.day - summary.trend.start + 1);
+    expect(summary.checks.places.map((place) => [place.name, place.country, place.count])).toEqual([
+      ['Kannur', 'IN', 2], ['Berlin', 'DE', 1], [null, 'IN', 1], ['Bengaluru', 'IN', 1], [null, 'XX', 1],
+    ]);
+    expect(summary.checks.placesStart).toBe(summary.checks.start);
   });
 
   it.each([
-    ['another form', (s: Sample) => { s.form = 2; }, 'not of form 3'],
+    ['another form', (s: Sample) => { s.form = 3; }, 'not of form 4'],
     ['a field it does not know', (s: Sample) => { (s as Record<string, unknown>).extra = 1; }, 'exactly the fields'],
     ['a day that is not the day of madeAt', (s: Sample) => { s.day += 1; }, 'day is not the UTC day of madeAt'],
     ['a longer period with fewer installations', (s: Sample) => {
@@ -108,6 +114,21 @@ describe('readUsageSummary', () => {
     ["daily checks that disagree with a period's older checks", (s: Sample) => {
       s.checks.earlier.push((s.checks.earlier.pop() ?? 0) + 1); s.checks.withoutCountry += 1; first(s.checks.systems).count += 1;
     }, 'the daily checks of today do not add up to its older checks'],
+    ['cities with no first day of their own', (s: Sample) => { s.checks.placesStart = null; }, "a city's first day is not within"],
+    ['cities that start before the daily checks', (s: Sample) => {
+      s.checks.placesStart = s.checks.start - 1;
+    }, 'do not start within the daily checks'],
+    ['a city with no checks', (s: Sample) => { first(s.checks.places).count = 0; }, 'has no checks'],
+    ['a city first seen before the cities', (s: Sample) => {
+      s.checks.placesStart = s.checks.start + 1;
+    }, "a city's first day is not within"],
+    ['a city off the globe', (s: Sample) => { first(s.checks.places).lat = 91; }, 'checks.places[0].lat is not a number'],
+    ['cities that hold more checks than their country', (s: Sample) => {
+      first(s.checks.places).count += 100;
+    }, 'the cities of IN hold more checks than the country'],
+    ['a city of a country with no checks', (s: Sample) => {
+      s.checks.places.push({ lat: 1, lon: 1, name: null, country: 'FR', count: 1, firstDay: s.day });
+    }, 'the cities of FR hold more checks than the country'],
     ['a name with a control character', (s: Sample) => {
       const named = s.periods.month.places.find((place) => place.name !== null);
       if (named) named.name = 'Kan\u0007nur';

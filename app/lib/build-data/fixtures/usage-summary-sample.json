@@ -1,5 +1,5 @@
 {
-  "form": 3,
+  "form": 4,
   "madeAt": "2027-03-10T09:30:00.000Z",
   "day": 20887,
   "countingSince": 20586,
@@ -2217,6 +2217,49 @@
       {
         "name": "windows",
         "count": 12
+      }
+    ],
+    "placesStart": 20687,
+    "places": [
+      {
+        "lat": 11.9,
+        "lon": 75.4,
+        "name": "Kannur",
+        "country": "IN",
+        "count": 2,
+        "firstDay": 20884
+      },
+      {
+        "lat": 52.5,
+        "lon": 13.4,
+        "name": "Berlin",
+        "country": "DE",
+        "count": 1,
+        "firstDay": 20885
+      },
+      {
+        "lat": 10,
+        "lon": 76.3,
+        "name": null,
+        "country": "IN",
+        "count": 1,
+        "firstDay": 20842
+      },
+      {
+        "lat": 13,
+        "lon": 77.6,
+        "name": "Bengaluru",
+        "country": "IN",
+        "count": 1,
+        "firstDay": 20875
+      },
+      {
+        "lat": 0,
+        "lon": 0,
+        "name": null,
+        "country": "XX",
+        "count": 1,
+        "firstDay": 20687
       }
     ]
   }

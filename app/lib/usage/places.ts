@@ -21,7 +21,7 @@ export interface PlaceTitle {
  * give is named by the country of its position. Until the map is at
  * hand (`locate` null), such a place is called a place.
  */
-export function placeTitle(place: UsagePlace, names: Readonly<Record<string, string>>, locate: Locate | null): PlaceTitle {
+export function placeTitle(place: Pick<UsagePlace, 'lat' | 'lon' | 'name' | 'country'>, names: Readonly<Record<string, string>>, locate: Locate | null): PlaceTitle {
   const nameOf = (code: string) => names[code] ?? code;
   if (place.name !== null) {
     return { name: place.name, country: place.country === UNKNOWN_COUNTRY ? null : nameOf(place.country) };

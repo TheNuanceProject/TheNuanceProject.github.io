@@ -27,7 +27,7 @@
  */
 
 /** The form of summary this reader knows. */
-export const SUMMARY_FORM = 3;
+export const SUMMARY_FORM = 4;
 
 /** The periods of the summary, shortest first. */
 export const PERIOD_NAMES = ['today', 'week', 'month', 'halfYear', 'all'] as const;
@@ -135,6 +135,25 @@ export interface UsageChecks {
   readonly withoutCountry: number;
   /** Most checks first. */
   readonly systems: readonly { readonly name: string; readonly count: number }[];
+  /** The first day a check was placed in a city; null before any. */
+  readonly placesStart: number | null;
+  /** The cities checks came from, from `placesStart`, most checks first.
+   *  A check with no position is in no city. */
+  readonly places: readonly CheckPlace[];
+}
+
+/** A city update checks with no number came from. */
+export interface CheckPlace {
+  readonly lat: number;
+  readonly lon: number;
+  /** Null when Cloudflare names no city. */
+  readonly name: string | null;
+  /** ISO 3166-1 alpha-2; `XX` when Cloudflare gave none. */
+  readonly country: string;
+  /** A whole number from 1. */
+  readonly count: number;
+  /** The first day a check came from it. */
+  readonly firstDay: number;
 }
 
 export interface UsageSummary {
@@ -171,7 +190,8 @@ const PERIOD_FIELDS = [
 const DOWNLOADS_FIELDS = ['total', 'packages', 'daily', 'releases'];
 const DAILY_FIELDS = ['start', 'totals'];
 const RELEASE_FIELDS = ['version', 'published', 'packages'];
-const CHECKS_FIELDS = ['start', 'versions', 'counts', 'earlier', 'countries', 'withoutCountry', 'systems'];
+const CHECKS_FIELDS = ['start', 'versions', 'counts', 'earlier', 'countries', 'withoutCountry', 'systems', 'placesStart', 'places'];
+const CHECK_PLACE_FIELDS = ['lat', 'lon', 'name', 'country', 'count', 'firstDay'];
 const CHECK_COUNTRY_FIELDS = ['code', 'count', 'firstDay'];
 const TALLY_FIELDS = ['name', 'count'];
 /** The versions the daily checks name at most, as the update server
@@ -558,7 +578,45 @@ function checksOf(value: unknown, day: number, periods: Readonly<Record<PeriodNa
       throw new UsageSummaryError(`the daily checks of ${name} do not add up to its older checks`);
     }
   }
-  return { start, versions, counts, earlier, countries, withoutCountry, systems };
+  const placesStart = part.placesStart === null ? null : count(part.placesStart, 'checks.placesStart', day);
+  const places = list(part.places, LIMITS.places, 'checks.places').map((item, i): CheckPlace => {
+    const place = object(item, CHECK_PLACE_FIELDS, `checks.places[${i}]`);
+    const placeChecks = count(place.count, `checks.places[${i}].count`);
+    if (placeChecks === 0) {
+      throw new UsageSummaryError(`checks.places[${i}] has no checks`);
+    }
+    const firstDay = count(place.firstDay, `checks.places[${i}].firstDay`, day);
+    if (placesStart === null || firstDay < placesStart) {
+      throw new UsageSummaryError("a city's first day is not within the cities of the checks");
+    }
+    return {
+      lat: between(place.lat, -90, 90, `checks.places[${i}].lat`),
+      lon: between(place.lon, -180, 180, `checks.places[${i}].lon`),
+      name: placeNameOf(place.name, `checks.places[${i}].name`),
+      country: code(place.country, `checks.places[${i}].country`),
+      count: placeChecks,
+      firstDay,
+    };
+  });
+  if ((placesStart === null) !== (places.length === 0) || (placesStart !== null && placesStart < start)) {
+    throw new UsageSummaryError('the cities of the checks do not start within the daily checks');
+  }
+  const byCountry = new Map<string, number>();
+  for (const place of places) byCountry.set(place.country, (byCountry.get(place.country) ?? 0) + place.count);
+  const countryChecks = new Map(countries.map((country) => [country.code, country.count]));
+  for (const [placeCountry, placeChecks] of byCountry) {
+    if (placeChecks > (placeCountry === UNKNOWN_COUNTRY ? withoutCountry : countryChecks.get(placeCountry) ?? 0)) {
+      throw new UsageSummaryError(`the cities of ${placeCountry} hold more checks than the country`);
+    }
+  }
+  if (placesStart !== null) {
+    let sincePlaces = 0;
+    for (let d = placesStart; d <= day; d += 1) sincePlaces += onDay(d - start);
+    if (places.reduce((total, place) => total + place.count, 0) > sincePlaces) {
+      throw new UsageSummaryError('the cities hold more checks than were made since the first was placed');
+    }
+  }
+  return { start, versions, counts, earlier, countries, withoutCountry, systems, placesStart, places };
 }
 
 /** Every country code `summary` names, sorted, without the one

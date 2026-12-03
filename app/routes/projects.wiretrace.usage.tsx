@@ -6,7 +6,7 @@ import { Prose } from '~/components/Prose';
 import { Breadcrumbs } from '~/components/Breadcrumbs';
 import { DownloadsChart } from '~/components/usage/DownloadsChart';
 import { PageStack } from '~/components/usage/PageStack';
-import { type GlobeHandle, UsageGlobe } from '~/components/usage/UsageGlobe';
+import { type GlobeHandle, type GlobeMeasure, type GlobePlace, UsageGlobe } from '~/components/usage/UsageGlobe';
 import { UsageTrend } from '~/components/usage/UsageTrend';
 import { type VersionSeries, VersionsChart } from '~/components/usage/VersionsChart';
 import { countryNames } from '~/lib/build-data/country-names.server';
@@ -393,6 +393,21 @@ const COUNTRY_ORDERS: readonly { name: CountryOrder; label: string }[] = [
   { name: 'newest', label: 'Newest' },
 ];
 
+/** What the globe's markers count: the cities of the update checks with
+ *  no number, or the installations of the period chosen. */
+type Marks = 'checks' | 'installations';
+const MARKS: readonly { name: Marks; label: string }[] = [
+  { name: 'checks', label: 'Update checks' },
+  { name: 'installations', label: 'Installations' },
+];
+
+/** What the list beside the globe lists. */
+type ReachList = 'countries' | 'cities';
+const REACH_LISTS: readonly { name: ReachList; label: string }[] = [
+  { name: 'countries', label: 'Countries' },
+  { name: 'cities', label: 'Cities' },
+];
+
 const TH = 'pb-2 text-caption font-medium text-text-tertiary whitespace-nowrap';
 
 export default function WireTraceUsage({ loaderData }: Route.ComponentProps) {
@@ -408,6 +423,10 @@ export default function WireTraceUsage({ loaderData }: Route.ComponentProps) {
   const [page, setPage] = useState(0);
   const [countryOrder, setCountryOrder] = useState<CountryOrder>('most');
   const [countryPage, setCountryPage] = useState(0);
+  const [marks, setMarks] = useState<Marks>('checks');
+  const [reachList, setReachList] = useState<ReachList>('countries');
+  /** A place to fly to once the globe holds the places it is among. */
+  const pendingFlight = useRef<number | null>(null);
   const [allReleases, setAllReleases] = useState(false);
   const [locate, setLocate] = useState<Locate | null>(null);
   const globe = useRef<GlobeHandle>(null);
@@ -466,6 +485,34 @@ export default function WireTraceUsage({ loaderData }: Route.ComponentProps) {
     return { most, newest };
   }, [reached, names]);
   const countryCount = countriesIn.most.length;
+
+  // The cities of the update checks, named as the places are.
+  const checkPlaces = useMemo(() => summary?.checks.places ?? [], [summary]);
+  const checkTitles = useMemo(() => checkPlaces.map((place) => placeTitle(place, names, locate)), [checkPlaces, names, locate]);
+  const citiesIn = useMemo(() => {
+    const most = checkPlaces.map((place, index) => ({ place, index, title: checkTitles[index] }));
+    const newest = [...most].sort(
+      (a, b) => b.place.firstDay - a.place.firstDay || (a.title?.name ?? '').localeCompare(b.title?.name ?? '', 'en')
+    );
+    return { most, newest };
+  }, [checkPlaces, checkTitles]);
+  const citySet = pageSet(
+    COUNTRY_ORDERS.map((option) => option.name),
+    (name) => citiesIn[name],
+    countryOrder,
+    countryPage,
+    ROWS_PER_PAGE
+  );
+  // A summary with no cities of the checks shows the installations.
+  const shownMarks: Marks = checkPlaces.length === 0 ? 'installations' : marks;
+  const globePlaces = useMemo(
+    (): GlobePlace[] =>
+      shownMarks === 'checks'
+        ? checkPlaces.map((place) => ({ ...place, day: place.firstDay }))
+        : places.map((place) => ({ ...place, count: place.installations, day: place.lastSeen })),
+    [shownMarks, checkPlaces, places]
+  );
+  const globeTitles = shownMarks === 'checks' ? checkTitles : titles;
   const countrySet = pageSet(
     COUNTRY_ORDERS.map((option) => option.name),
     (name) => countriesIn[name],
@@ -493,11 +540,24 @@ export default function WireTraceUsage({ loaderData }: Route.ComponentProps) {
     setPeriodName(name);
     setPage(0);
   };
-  const show = (index: number) => {
+  /** Brings the globe into view, showing `wanted`, and flies to its
+   *  place `index` once the globe holds them. */
+  const show = (wanted: Marks, index: number) => {
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     globeFrame.current?.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
-    globe.current?.flyTo(index);
+    if (wanted === shownMarks) globe.current?.flyTo(index);
+    else {
+      pendingFlight.current = index;
+      setMarks(wanted);
+    }
   };
+  // The globe takes its new places in its own effect, which runs before
+  // this one, so the flight finds them.
+  useEffect(() => {
+    if (pendingFlight.current === null) return;
+    globe.current?.flyTo(pendingFlight.current);
+    pendingFlight.current = null;
+  }, [globePlaces]);
   const none = `None in ${chosen.text}.`;
 
   const crumbs = (
@@ -528,6 +588,20 @@ export default function WireTraceUsage({ loaderData }: Route.ComponentProps) {
   }
 
   const releases = summary.downloads.releases;
+  const checksWithin = summary.checks.placesStart === null ? '' : `since ${dayWords(summary.checks.placesStart)}`;
+  const checksMeasure: GlobeMeasure = {
+    what: 'Update checks',
+    within: checksWithin,
+    dayLabel: 'First check',
+    description: `A globe of the countries ${wtMeta.title} was used in, shaded, and the cities its update checks came from ${checksWithin}, with their numbers. The countries and the cities are also listed on this page.`,
+  };
+  const installationsMeasure: GlobeMeasure = {
+    what: 'Installations of 2.3 and later',
+    within: chosen.text,
+    dayLabel: 'Last check',
+    description: `A globe of the countries ${wtMeta.title} was used in, shaded, and the places its installations checked from in ${chosen.text}, with their numbers. The countries and the places are also listed on this page.`,
+  };
+  const globeMeasure = shownMarks === 'checks' ? checksMeasure : installationsMeasure;
   const releaseTotal = (release: (typeof releases)[number]) => release.packages.reduce((total, item) => total + item.count, 0);
   const mostOfARelease = Math.max(1, ...releases.map(releaseTotal));
   const shownReleases = releases.length <= RELEASES_IN_FULL || allReleases ? releases : releases.slice(0, RELEASES_FIRST_SHOWN);
@@ -572,25 +646,45 @@ export default function WireTraceUsage({ loaderData }: Route.ComponentProps) {
           <div className="grid items-stretch gap-6 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
             <Card label="Globe">
               <div ref={globeFrame} className="flex min-w-0 flex-1 flex-col gap-3">
-                <UsageGlobe ref={globe} places={places} titles={titles} period={chosen.text} day={summary.day} countries={reachedCodes} grow />
+                {checkPlaces.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                    <Segments label="Markers on the globe" options={MARKS} value={shownMarks} onChange={setMarks} />
+                  </div>
+                )}
+                <UsageGlobe ref={globe} places={globePlaces} titles={globeTitles} measure={globeMeasure} day={summary.day} countries={reachedCodes} grow />
                 <ul className="m-0 flex list-none flex-wrap gap-x-5 gap-y-2 p-0 font-sans text-caption text-text-secondary">
                   <li className="inline-flex items-center gap-2">
                     <span aria-hidden="true" className="h-3 w-4 rounded-xs bg-map-land-used" />
                     Country WireTrace was used in
                   </li>
                   <li className="inline-flex items-center gap-2">
-                    <span aria-hidden="true" className="size-3 rounded-full bg-text ring-2 ring-paper" />
-                    Installations at a city, {chosen.text}
+                    <span aria-hidden="true" className="size-3 shrink-0 rounded-full bg-text ring-2 ring-paper" />
+                    {/* Each wording in the same place, so switching markers moves nothing. */}
+                    <PageStack pages={checkPlaces.length > 0 ? [[checksMeasure], [installationsMeasure]] : [[installationsMeasure]]} shown={checkPlaces.length > 0 && shownMarks === 'installations' ? 1 : 0}>
+                      {([measure]) => (measure ? `${measure.what} at a city, ${measure.within}` : null)}
+                    </PageStack>
                   </li>
                   <li className="text-text-tertiary">Drag to turn; scroll, pinch or double-click to zoom; arrow keys, + and &minus; work too.</li>
                 </ul>
               </div>
             </Card>
-            <Card label="Countries">
+            <Card label={reachList === 'cities' ? 'Cities' : 'Countries'}>
               <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="font-sans text-caption text-text-tertiary">{number.format(countryCount)} {countryCount === 1 ? 'country' : 'countries'}</p>
+                {checkPlaces.length > 0 ? (
+                  <Segments
+                    label="List"
+                    options={REACH_LISTS}
+                    value={reachList}
+                    onChange={(value) => {
+                      setReachList(value);
+                      setCountryPage(0);
+                    }}
+                  />
+                ) : (
+                  <p className="font-sans text-caption text-text-tertiary">{number.format(countryCount)} {countryCount === 1 ? 'country' : 'countries'}</p>
+                )}
                 <Segments
-                  label="Order of countries"
+                  label={reachList === 'cities' ? 'Order of cities' : 'Order of countries'}
                   options={COUNTRY_ORDERS}
                   value={countryOrder}
                   onChange={(value) => {
@@ -599,43 +693,100 @@ export default function WireTraceUsage({ loaderData }: Route.ComponentProps) {
                   }}
                 />
               </div>
-              <PageStack pages={countrySet.pages} shown={countrySet.shown}>
-                {(rows) => (
-                  <div className="min-w-0 overflow-x-auto">
-                    <table className="w-full border-collapse font-sans text-ui">
-                      <thead>
-                        <tr className="border-b border-divider">
-                          <th scope="col" className={`${TH} text-left`}>Country, first seen</th>
-                          <th scope="col" className={`${TH} pl-3 text-right`}>Update checks</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {rows.map((country: ReachedCountry & { name: string }) => (
-                          <tr key={country.code} className="border-b border-divider">
-                            <td className="py-2">
-                              <span className="flex flex-col items-start gap-0.5">
-                                <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                                  <span className="text-text">{country.name}</span>
-                                  {country.isNew && (
-                                    <span className="rounded-full border border-edge px-2 font-sans text-caption text-accent-strong">New</span>
-                                  )}
-                                </span>
-                                <span className="text-caption text-text-tertiary">
-                                  {country.firstDay === null ? 'Seen by an installation' : dayWords(country.firstDay)}
-                                </span>
-                              </span>
-                            </td>
-                            <td className="py-2 pl-3 text-right align-top font-mono text-mono tabular-nums">
-                              {country.firstDay === null ? '' : number.format(country.checks)}
-                            </td>
-                          </tr>
-                        ))}
-                      </tbody>
-                    </table>
-                  </div>
-                )}
+              {checkPlaces.length > 0 && (
+                <PageStack
+                  pages={[
+                    [`${number.format(countryCount)} ${countryCount === 1 ? 'country' : 'countries'}`],
+                    [`Update checks from ${number.format(checkPlaces.length)} ${checkPlaces.length === 1 ? 'city' : 'cities'}, ${checksWithin}`],
+                  ]}
+                  shown={reachList === 'cities' ? 1 : 0}
+                >
+                  {([text]) => <p className="font-sans text-caption text-text-tertiary">{text}</p>}
+                </PageStack>
+              )}
+              {/* Both lists in the same place, so changing list moves nothing. */}
+              <PageStack pages={[[0], [1]]} shown={reachList === 'cities' ? 1 : 0}>
+                {([layer]) =>
+                  layer === 0 ? (
+                  <PageStack pages={countrySet.pages} shown={countrySet.shown}>
+                    {(rows) => (
+                      <div className="min-w-0 overflow-x-auto">
+                        <table className="w-full border-collapse font-sans text-ui">
+                          <thead>
+                            <tr className="border-b border-divider">
+                              <th scope="col" className={`${TH} text-left`}>Country, first seen</th>
+                              <th scope="col" className={`${TH} pl-3 text-right`}>Update checks</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {rows.map((country: ReachedCountry & { name: string }) => (
+                              <tr key={country.code} className="border-b border-divider">
+                                <td className="py-2">
+                                  <span className="flex flex-col items-start gap-0.5">
+                                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                                      <span className="text-text">{country.name}</span>
+                                      {country.isNew && (
+                                        <span className="rounded-full border border-edge px-2 font-sans text-caption text-accent-strong">New</span>
+                                      )}
+                                    </span>
+                                    <span className="text-caption text-text-tertiary">
+                                      {country.firstDay === null ? 'Seen by an installation' : dayWords(country.firstDay)}
+                                    </span>
+                                  </span>
+                                </td>
+                                <td className="py-2 pl-3 text-right align-top font-mono text-mono tabular-nums">
+                                  {country.firstDay === null ? '' : number.format(country.checks)}
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    )}
+                  </PageStack>
+                  ) : (
+                    <PageStack pages={citySet.pages} shown={citySet.shown}>
+                      {(rows) => (
+                        <div className="min-w-0 overflow-x-auto">
+                          <table className="w-full border-collapse font-sans text-ui">
+                            <thead>
+                              <tr className="border-b border-divider">
+                                <th scope="col" className={`${TH} text-left`}>City, first check</th>
+                                <th scope="col" className={`${TH} pl-3 text-right`}>Update checks</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {rows.map(({ place, index, title }) => (
+                                <tr key={index} className="border-b border-divider">
+                                  <td className="py-2">
+                                    <button
+                                      type="button"
+                                      onClick={() => show('checks', index)}
+                                      className="flex cursor-pointer flex-col items-start gap-0.5 rounded-xs text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-strong"
+                                    >
+                                      <span className="text-text">{title?.name}</span>
+                                      <span className="text-caption text-text-tertiary">
+                                        {title?.country ? `${title.country} · ` : ''}
+                                        {dayWords(place.firstDay)}
+                                      </span>
+                                    </button>
+                                  </td>
+                                  <td className="py-2 pl-3 text-right align-top font-mono text-mono tabular-nums">{number.format(place.count)}</td>
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                    </PageStack>
+                  )
+                }
               </PageStack>
-              <Pages label="Pages of countries" page={countrySet.page} pages={countrySet.count} onChange={setCountryPage} />
+              {reachList === 'cities' ? (
+                <Pages label="Pages of cities" page={citySet.page} pages={citySet.count} onChange={setCountryPage} />
+              ) : (
+                <Pages label="Pages of countries" page={countrySet.page} pages={countrySet.count} onChange={setCountryPage} />
+              )}
             </Card>
           </div>
         </Section>
@@ -643,21 +794,27 @@ export default function WireTraceUsage({ loaderData }: Route.ComponentProps) {
         <Section
           id={ids.installations}
           label="Installations"
-          title="Installations, counted one by one"
-          note={`Each installation of ${wtMeta.title} 2.3 or later is counted once${
+          title="Installations of 2.3 and later"
+          note={`An installation of ${wtMeta.title} 2.3 or later is counted when it checks for updates${
             summary.countingSince === null ? '' : `, since ${dayWords(summary.countingSince)}`
-          }, with a random number that names no person and no computer. Earlier versions are counted as update checks.`}
+          }, with a random number that names no person and no computer. Automatic checks are off unless its user turns them on, so an installation that never checks is not counted. Earlier versions are counted as update checks.`}
         >
           <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
             <Segments label="Period" options={PERIODS} value={periodName} onChange={choosePeriod} />
-            <p className="font-sans text-caption text-text-tertiary">The installations, their places and the markers on the globe cover {chosen.text}.</p>
+            <p className="font-sans text-caption text-text-tertiary">The installations, their places and the globe&rsquo;s installation markers cover {chosen.text}.</p>
           </div>
           <Card label="Installations">
             <dl className="-my-5 grid grid-cols-1 gap-x-6 sm:grid-cols-3">
               <Figure
                 label="Installations"
                 value={period.installations}
-                note={periodName === 'all' ? 'Counted since counting began' : `Checked in ${chosen.text}`}
+                note={
+                  periodName === 'all'
+                    ? summary.countingSince === null
+                      ? 'Of 2.3 and later, since counting began'
+                      : `Of 2.3 and later, since ${dayWords(summary.countingSince)}`
+                    : `Of 2.3 and later, checked in ${chosen.text}`
+                }
               />
               <Figure label="Countries" value={period.countries.length} note={`With an installation, ${chosen.text}`} />
               <Figure label="Places" value={period.places.length} note={`Cities, ${chosen.text}`} />
@@ -707,7 +864,7 @@ export default function WireTraceUsage({ loaderData }: Route.ComponentProps) {
                               <td className="py-2">
                                 <button
                                   type="button"
-                                  onClick={() => show(index)}
+                                  onClick={() => show('installations', index)}
                                   onFocus={() => globe.current?.highlight(index)}
                                   onBlur={() => globe.current?.highlight(null)}
                                   aria-label={`Show ${title?.name ?? 'this place'} on the globe`}
@@ -759,7 +916,7 @@ export default function WireTraceUsage({ loaderData }: Route.ComponentProps) {
                     Installations, day by day
                   </h3>
                   <p className="font-sans text-caption text-text-tertiary">
-                    The last {number.format(summary.trend.counts.length)} days. An installation counts once a day.
+                    The last {number.format(summary.trend.counts.length)} days. Each installation of 2.3 or later counts once a day.
                   </p>
                 </div>
                 <p className="flex items-baseline gap-2">
@@ -851,8 +1008,9 @@ export default function WireTraceUsage({ loaderData }: Route.ComponentProps) {
             </p>
             <p>
               Update checks that carry no installation number, which versions before 2.3 never send, are totalled by day and
-              never counted as installations. Each installation of {wtMeta.title} 2.3 or later is counted once in a period, where and in the version it last
-              checked; All time counts it where it was first counted.
+              never counted as installations. An installation of {wtMeta.title} 2.3 or later is counted when it checks for updates, automatically if its
+              user turned that on, or from its Help menu: once in a period, where and in the version it last checked; All time counts it where it was
+              first counted. One that never checks is never counted, so installations are always fewer than the copies in use.
             </p>
             <p>
               Countries and cities are worked out from the address a check came from, which is never stored. A city&rsquo;s

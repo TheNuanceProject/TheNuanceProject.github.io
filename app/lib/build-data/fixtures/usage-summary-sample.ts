@@ -29,5 +29,7 @@ export function usageSample(shift = 0): Record<string, unknown> {
   for (const release of copy.downloads.releases) release.published += days;
   copy.checks.start += days;
   for (const country of copy.checks.countries) country.firstDay += days;
+  if (copy.checks.placesStart !== null) copy.checks.placesStart += days;
+  for (const place of copy.checks.places) place.firstDay += days;
   return copy as unknown as Record<string, unknown>;
 }
